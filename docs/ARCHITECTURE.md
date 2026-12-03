@@ -402,6 +402,18 @@ General rules that come out of Anton's remarks and measurements. Each names the 
   a page in the background is the phone's own business). (On an iPhone HDR came on and went off half a second later while the switch
   stayed pressed, 2026-12-02: WebKit passes the canvas through the CPU for the copy, a 4 ms guard cut it, and the switch drew the
   wish; a feature that switches itself off was not wanted at all.) Test: `tools/glow.test.mjs` (`PART=slow`).
+- **What is switched off holds nothing, and the story of a visit says what was in use.** A setting that is off gives back everything
+  it took: its device, canvases, textures, buffers, and the memory counted for them (`Mem`), so with the switch off the page is what
+  it was before the feature existed, and "off" is a way out that really is one. One function decides after anything that changes
+  whether the feature is wanted at all (`Hdr.sync`: the switch, the ✨ slider, the screen) and either starts it or gives everything
+  back (`Hdr.drop`; a start still on its way gives up); what only interrupts it for a while (an instrument at the eye, VR) hides it.
+  And every optional machine of this weight (a second graphics API, a second device) puts its state into the line the page writes
+  about itself every 2 s (`Log.snap`: `hdr on read 2.1 ms`), and a press on its switch is written with what it did (`hdr on`,
+  `hdr off`, `hdr no: screen`), so a report of a page that was killed answers "was it in use?" by itself. (A report from an iPhone,
+  2026-12-03: the page was killed two seconds after it came back from the background, HDR had been pressed three times, and neither
+  the report nor the code could say whether the WebGPU device was alive at that moment: it was, on or off.) Test:
+  `tools/glow.test.mjs` (`PART=slow`: off holds no device, texture, buffer or counted byte; on again is a start from the beginning;
+  off during a start leaves nothing behind; the state line and the presses).
 - **A lamp never outshines the day: the light it throws on a surface is seen as much as the place is dark.** The lights that are
   added to the daylight on a surface (the moving lights of `57_beam.js`: head lights, brake lamps, beacons, torches, landing lights;
   a flame; the beam of a saucer; the soft light and the glow of glowing plants) are weighed by one function, the eye's adaptation at

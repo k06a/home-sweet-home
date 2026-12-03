@@ -3,6 +3,14 @@
 // and once after an update ("What's new"). A PR adds its entry under the number it expects; the merge queue (tools/queue.mjs)
 // gives it the number it really gets and writes this file.
 export const NOTES = {
+  613: {
+    ru: ["🌈 Выключенный HDR больше ничего не держит: устройство WebGPU, его холст, текстуры и буферы возвращаются системе, и на счётчике памяти это видно. Раньше выключатель только прятал картинку, а второй графический API оставался жить в странице. При включении HDR запускается заново",
+      "🧾 Отчёт о вылете теперь сам отвечает на вопрос «был ли включён HDR»: в строке состояния есть hdr on / путь передачи / цена в мс, а каждое нажатие 🌈 записано с результатом (hdr on, hdr off, hdr no: причина)",
+      "📏 Память HDR считается честно: холст HDR это цепочка из нескольких картинок, а не одна (на iPhone выходило на 13 МБ больше, чем показывал счётчик)"],
+    en: ["🌈 HDR switched off holds nothing any more: the WebGPU device, its canvas, the textures and the buffers go back to the system, and the memory counter shows it. The switch used to hide the picture only, while the second graphics API stayed alive in the page. Switching HDR on starts it anew",
+      "🧾 A crash report now answers \"was HDR on?\" by itself: the state line has hdr on / the way of the hand-over / its cost in ms, and every press on 🌈 is written with what it did (hdr on, hdr off, hdr no: the reason)",
+      "📏 The memory of HDR is counted honestly: the HDR canvas is a chain of several pictures, not one (on an iPhone it took 13 MB more than the counter showed)"],
+  },
   612: {
     ru: ["🛠️ Исправлено падение рядом с портами: игра выдавала одну и ту же ошибку в каждом кадре (1331 раз за 70 секунд в мире 7084201, то же в мире 4242). Перекрёсток дорог ждал высоту железной дороги, та ждала морской путь, путь ждал свой порт, а порт читал тропинки, которые обходят острова того же самого перекрёстка: перекрёсток спрашивали, пока он ещё строился",
       "🔁 Теперь такой перекрёсток достраивается сразу в момент вопроса, тем же способом, каким он получается, когда первым спрашивают порт. Мир выходит одним и тем же при любом порядке, поэтому исправление действует во всех мирах, старых и новых",
