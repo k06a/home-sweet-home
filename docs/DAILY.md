@@ -19,3 +19,20 @@ the habitat. Test: `tools/odds.test.mjs`. Screenshots: `tools/shots/383.mjs`.
 8. ♨️ Hot spring: turquoise water in a rim of mineral crust (snow and mountains)
 9. ⚓ Shipwreck: a wooden boat half sunk in the sand of a sea beach, its mast lying beside it (rare)
 10. ⛩️ Torii gate: red posts and beams, a stone path and two stone lanterns (sakura lands)
+
+## 2026-12-03 · build 516 · ten more odds and ends
+
+The same level of the generator (`src/game/33_odds.js`), ten more kinds behind `ODDS2_GW` (GENV.gw 90), drawn by `Odds.draw2`.
+The summit flags are the first kind that looks for its place: `Odds.summit` climbs from the middle of a grid cell to a top of the
+land. Test: `tools/odds.test.mjs` (twenty kinds in four worlds). Screenshots: `tools/shots/516.mjs`.
+
+1. 🧊 Igloo: a dome of snow blocks with an entrance tunnel, a bench with a fur and a lamp inside (open snow lands)
+2. 🦴 Bones of an ancient beast: a cage of ribs under the spine, the tail on the sand, the skull with horns (deserts and savannas)
+3. 🛕 Overgrown pyramid: three tiers, a stair cut into the front, a shrine with a roof comb and a golden idol, creepers and moss (jungle)
+4. 🛖 Mushroom house: a hollow stalk with a door and windows under a spotted cap, a chimney, a lamp and a table inside (mushroom woods)
+5. 🗿 Stone head: sunk to the neck and leaning, a brow, hollow eyes, a nose, long ears, moss on the crown (swamps, rarely the jungle)
+6. 🪜 Hunter's high seat: a cabin on four braced legs with a parapet, a slit to look out of, a lean-to roof and a ladder (forest edges)
+7. ☄️ Meteorite crater: a scorched bowl with a raised rim, the stone in the middle with glowing veins, splinters around (open dry land, rare)
+8. 🪓 Woodcutter's glade: stumps, a stack of logs between stakes, a sawhorse with a saw, an axe in the block, a felled trunk (forests)
+9. 🚩 Summit flags: a pile of stones, a pole and strings of coloured flags down to pegs (the tops of mountains)
+10. 🏰 Sandcastle: walls with battlements, corner towers, a keep with a flag, a moat with a plank, the bucket and the spade (beaches)
