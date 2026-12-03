@@ -1,7 +1,9 @@
 {
  "main": "",
  "red": [],
- "flaky": {},
+ "flaky": {
+  "job:4/12": 1
+ },
  "log": [
   {
    "t": "2026-12-03T01:21:43.242Z",
@@ -28,6 +30,26 @@
    ],
    "out": null,
    "run": "https://github.com/k06a/homy/actions/runs/46986819528"
+  },
+  {
+   "t": "2026-12-03T03:11:50.894Z",
+   "red": [
+    "job:1/12",
+    "job:10/12",
+    "job:12/12",
+    "job:2/12",
+    "job:3/12",
+    "job:5/12",
+    "job:6/12",
+    "job:7/12",
+    "job:8/12",
+    "job:9/12"
+   ],
+   "train": [
+    543
+   ],
+   "out": 543,
+   "run": "https://github.com/k06a/homy/actions/runs/47011052122"
   }
  ]
 }
