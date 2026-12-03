@@ -191,7 +191,7 @@ const UIStart = {
   snap() {
     const j = this.tj; if (!j || !j.ready) return; this.tj = null; this.tT = now() + 40;
     try {
-      const r = this.hole.getBoundingClientRect(), k = canvas.width / innerWidth, c = this.tc || (this.tc = document.createElement('canvas')); c.width = 176; c.height = Math.round(176 * r.height / r.width);
+      const r = this.hole.getBoundingClientRect(), k = canvas.width / (canvas.getBoundingClientRect().width || innerWidth), c = this.tc || (this.tc = document.createElement('canvas')); c.width = 176; c.height = Math.round(176 * r.height / r.width);
       c.getContext('2d').drawImage(canvas, r.left * k, r.top * k, r.width * k, r.height * k, 0, 0, c.width, c.height); j.done(c.toDataURL('image/jpeg', .8));
     } catch (e) { console.error(e); }
     if (j.own) j.c.world.free();

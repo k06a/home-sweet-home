@@ -174,6 +174,8 @@ function toast(msg, ms) {
 //   smaller budget: `lvl` counts such deaths and each one takes 35% off. A new build of the game forgives one of them;
 // - Quality reads `over()` every second and lowers the one quality number while the sum is above the budget, and the
 //   catalog and the world free what they do not show (Lib.trim, Land.update).
+const EST_SPAN = 600;   // entries of a map or a set a sample of its weight is taken from (Mem.est)
+const MEM_SLICE = .4;   // ms of a frame the count of what JavaScript holds may take (Mem.step)
 const MEM_BASE = { page: 20, worker: 17 };   // MB a thread holds besides the parts of 97_mem.js (see there)
 // The bottom of the budget, MB. A page that died starts lighter (Mem.lvl), and the quality is what gives the memory back: the picture
 // and how far the land is made. What no quality gives back stands under it: the light volume 31 MB, the shadow map 10, the horizon 7 to
@@ -264,18 +266,30 @@ const Mem = {
     const all = this.mb() + (this.js + this.wk) / 1048576; if (t - (this.noteT || 0) < 60000 && all < (this.noteV || 0) * 1.1) return; this.noteT = t; this.noteV = all;
     Log.add('mem', `game ${Math.round(this.mb())}/${Math.round(this.budget)} js ${Math.round(this.js / 1048576)} (${this.heavy(4).join(', ')}) workers ${Math.round(this.wk / 1048576)}${typeof LodPool !== 'undefined' && LodPool.ws ? ' ×' + LodPool.ws.length + (LodPool.ws[0] && LodPool.ws[0].mtop ? ' (' + LodPool.ws[0].mtop.slice(0, 3).join(', ') + ')' : '') : ''}`);
   },
-  // one part a call (the page: one a frame, so no frame pays for the whole count; a worker counts all of them when it is asked)
-  step(force) { const P = this.parts; if (!P.length) return; const p = P[this.jsN++ % P.length], k = p[0], t = now(); if (!force && t - p[3] < p[2]) return; p[3] = t; let v = 0; try { v = +p[1]() || 0; } catch (e) { v = 0; } this.js += v - (this.jsv[k] || 0); this.jsv[k] = v; },
-  all() { for (let i = 0; i < this.parts.length; i++) this.step(true); return this.js; },
+  // One part a call (the page: one a frame, so no frame pays for the whole count; a worker counts all of them when it is asked). A
+  // part that walks much is a generator: it yields every few hundred things, and a call gives it MEM_SLICE ms and comes back to it
+  // the next frame (a walk of the terrain's records took 18 ms of one frame on a phone). force: to the end, now.
+  step(force) {
+    const P = this.parts; if (!P.length) return; const p = P[this.jsN % P.length], t = now(); let v = 0;
+    try {
+      if (!p[4]) { if (!force && t - p[3] < p[2]) { this.jsN++; return; } p[3] = t; v = p[1](); if (v && typeof v.next === 'function') p[4] = v; }
+      if (p[4]) { let r; do r = p[4].next(); while (!r.done && (force || now() - t < MEM_SLICE)); if (!r.done) return; p[4] = null; v = r.value; }
+    } catch (e) { p[4] = null; v = 0; }
+    v = +v || 0; const k = p[0]; this.js += v - (this.jsv[k] || 0); this.jsv[k] = v; this.jsN++;
+  },
+  all() { const n = this.jsN + this.parts.length; while (this.jsN < n) this.step(true); return this.js; },
   // for a test or a hunt: the terrain's count key by key, KB (the biggest)
   dbg() { const o = []; for (const L of this.lands()) for (const k of Object.keys(L.T)) { const v = Math.round(this.est({ [k]: L.T[k] }, 3) / 1024); if (v > 200) o.push([k, v]); } return o.sort((a, b) => b[1] - a[1]).slice(0, 14).map(e => e.join(' ')).join(', '); },
   heavy(n) { return Object.entries(this.jsv).filter(e => e[1] >= 524288).sort((a, b) => b[1] - a[1]).slice(0, n).map(e => e[0] + ' ' + Math.round(e[1] / 1048576)); },
   // What a thing weighs, bytes: the buffers of the typed arrays reachable from it within `depth` steps (each buffer once) and an
   // estimate of the objects on the way (a header and 8 bytes a field or an element). At most `max` things are looked at, and a land,
   // a terrain or a dense world met on the way (`mbig` on their prototypes) is somebody else's to count.
-  weigh(o, depth = 3, max = 2000, seen) {
-    if (!seen) seen = new Set(); let n = 0; const st = [o, depth];
+  weigh(o, depth = 3, max = 2000, seen) { const g = this.weighG(o, depth, max, seen); let r; do r = g.next(); while (!r.done); return r.value; },
+  // the same walk in slices: yields after every 64 things (a part of the count spread over frames, step)
+  *weighG(o, depth = 3, max = 2000, seen) {
+    if (!seen) seen = new Set(); let n = 0, c = 0; const st = [o, depth];
     while (st.length && max-- > 0) {
+      if ((++c & 63) === 0) yield;
       const d = st.pop(), v = st.pop(); if (v === null || typeof v !== 'object') continue;
       if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) { const b = v.buffer || v; if (!seen.has(b)) { seen.add(b); n += b.byteLength; } continue; }
       if (seen.has(v) || (v.mbig === true && v !== o)) continue; seen.add(v);
@@ -293,16 +307,21 @@ const Mem = {
   // The caches a module hangs on itself (the terrain: forty maps that grow with the land seen), weighed without walking them: for
   // every map, set and array of the object its size × the average weight of a dozen entries taken evenly, typed arrays as they are,
   // a plain object of such (the road net) the same way one step down. skip: the keys counted elsewhere.
-  est(o, depth = 3, skip, lvl = 0) {
+  est(o, depth = 3, skip, lvl = 0) { const g = this.estG(o, depth, skip, lvl); let r; do r = g.next(); while (!r.done); return r.value; },
+  *estG(o, depth = 3, skip, lvl = 0) {   // (in slices: yields after every key)
     let n = 0; if (!o) return 0;
     for (const k of Object.keys(o)) {
+      yield;
       if (skip && skip.includes(k)) continue; const v = o[k]; if (v === null || typeof v !== 'object' || v.mbig === true) continue;
       if (ArrayBuffer.isView(v)) { n += v.byteLength; continue; }
       const map = v instanceof Map, set = v instanceof Set, arr = Array.isArray(v), sz = map || set ? v.size : arr ? v.length : -1;
-      if (sz < 0) { if (lvl < 1 && Object.getPrototypeOf(v) === Object.prototype) n += this.est(v, depth, null, lvl + 1); continue; }
+      if (sz < 0) { if (lvl < 1 && Object.getPrototypeOf(v) === Object.prototype) n += yield* this.estG(v, depth, null, lvl + 1); continue; }
       n += 48 + sz * (map ? 40 : set ? 24 : 8); if (!sz) continue;
-      const every = Math.max(1, Math.floor(sz / 12)); let i = 0, w = 0, m = 0;
-      for (const x of (map ? v.values() : v)) { if (i++ % every === 0 && m < 12) { m++; if (x !== null && typeof x === 'object') w += this.weigh(x, depth, 300); else if (typeof x === 'string') w += x.length; } }
+      // (a map or a set is walked to its entries: the dozen is taken from its first EST_SPAN, or a map of a hundred thousand costs a frame)
+      const span = arr ? sz : Math.min(sz, EST_SPAN), every = Math.max(1, Math.floor(span / 12)); let i = 0, w = 0, m = 0;
+      const one = function* (x) { m++; if (x !== null && typeof x === 'object') w += yield* Mem.weighG(x, depth, 300); else if (typeof x === 'string') w += x.length; };
+      if (arr) { for (let q = 0; q < sz && m < 12; q += every) yield* one(v[q]); }
+      else for (const x of (map ? v.values() : v)) { if (i >= span || m >= 12) break; if (i++ % every === 0) yield* one(x); }
       n += sz * w / m;
     }
     return n;

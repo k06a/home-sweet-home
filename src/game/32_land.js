@@ -3,7 +3,11 @@
 // and further still the fog. The lot with the house (a dense World) is stitched in at the origin.
 const TILE = 64,   // a tile of exact voxels: 64 cells (12.8 m)
   FOG_MIN = 500, FOG_MAX = 5000,                         // view distance: 100 m .. 1 km
-  LW = 160, LH = 128;
+  // the window of light around the player (LightVol, 35_light.js), cells: w across and h tall with dn of them under the feet; it is
+  // made again once the player is mv cells from where it was made, and stands on a grid of 1 << al cells. Ten bytes a cell (the texture,
+  // its source, the blocks), so a device of a small budget takes a window of half the cells and moves it twice as often: the light
+  // reaches no less far from the player than before (w / 2 − mv − (1 << al) cells at the least: 32 and 40).
+  LV = { big: { w: 160, h: 128, dn: 44, mv: 32, al: 4 }, small: { w: 128, h: 96, dn: 36, mv: 16, al: 3 } };
 const LODN = 8, LODT = 32;   // far levels: cubes of 2, 4 … 256 cells (0.4 … 51 m), 32×32 cubes in a tile
 const MODQ = { calm: 1500, max: 4000 };   // a far tile over an edit is built again when its edits have stopped for calm ms, at the latest max ms after the first of them
 const ckey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
@@ -2506,12 +2510,12 @@ class Land {
 
   // ---- light: a dense window around the player ----
   lightTick(ms) {
-    if (!this.lv) { this.lv = new LightVol(LW, LH, LW); if (!this.lv.useW()) this.lv.blk = new Uint16Array(LW * LH * LW); Mem.setTex('lv', LW * LH * LW * 10); }
-    const lv = this.lv;
+    if (!this.lv) { const S = Land.lvs(), n = S.w * S.h * S.w; this.lv = new LightVol(S.w, S.h, S.w); this.lv.S = S; if (!this.lv.useW()) this.lv.blk = new Uint16Array(n); Mem.setTex('lv', n * 10); }
+    const lv = this.lv, S = lv.S, LW = S.w, LH = S.h;
     if (!lv.job) {
-      const ox = ((Math.floor(this.px) - LW / 2) >> 4) << 4, oz = ((Math.floor(this.pz) - LW / 2) >> 4) << 4, oy = clamp(((Math.floor(this.py) - 44) >> 4) << 4, 0, LSY - LH);
-      const moved = !lv.tex || Math.abs(ox - lv.ox) >= 32 || Math.abs(oz - lv.oz) >= 32 || Math.abs(oy - lv.oy) >= 32;
-      if (!moved && lv.miss && !this.ltDirty && now() - this.ltT > 500) { let m = 0; for (let cz = lv.oz >> 4; cz < (lv.oz + LW) >> 4; cz++) for (let cx = lv.ox >> 4; cx < (lv.ox + LW) >> 4; cx++) if (!this.cols.has(ckey(cx, cz))) m++; if (m < lv.miss) this.ltDirty = true; else this.ltT = now(); }   // the missing columns came
+      const o = Land.lvo(S, this.px, this.py, this.pz), ox = o[0], oy = o[1], oz = o[2];
+      const moved = !lv.tex || Land.lvm(S, o, lv);
+      if (!moved && lv.miss && !this.ltDirty && now() - this.ltT > 500) { let m = 0; for (let cz = lv.oz >> 4; cz < (lv.oz + LW + 15) >> 4; cz++) for (let cx = lv.ox >> 4; cx < (lv.ox + LW + 15) >> 4; cx++) if (!this.cols.has(ckey(cx, cz))) m++; if (m < lv.miss) this.ltDirty = true; else this.ltT = now(); }   // the missing columns came
       if (!this.ltDirty && !moved) return true;
       if (moved && this.noGen && lv.tex) return true;   // the big map is moving (or far out): the light waits where it is instead of chasing it, and makes no columns to light
       const t = now(); if (!moved && lv.tex && t - this.ltT < LIGHT_GAP) return true;   // edits keep coming (the rubble of a blast lands for seconds): the light follows them a few times a second, not every frame
@@ -2519,7 +2523,7 @@ class Land {
       this.ltDirty = false; this.ltT = t;
       // the window's blocks as a dense array. A column not made yet counts as air (never made here just for the light: on the move
       // that stalled every frame); the light is made again once they are there
-      lv.miss = this.box(lv.view(), lv.ox, lv.oy, lv.oz, LW, LH, LW); lv.begin(this);
+      lv.miss = this.box(lv.view(), lv.ox, lv.oy, lv.oz, lv.sx, lv.sy, lv.sz); lv.begin(this);
     }
     return lv.tick(ms, this);
   }
@@ -2536,5 +2540,9 @@ class Land {
 Land.prototype.bid = World.prototype.bid;
 // the land's own work of a frame (its stream, mesher and light) may make the columns it needs: an own scope (see block access)
 for (const k of ['update', 'remesh', 'lightTick']) { const f = Land.prototype[k]; Land.prototype[k] = function () { this.sg++; try { return f.apply(this, arguments); } finally { this.sg--; } }; }
+// the window of light this device takes, and where it stands for a player at (px, py, pz): on its grid, the player in the middle
+Land.lvs = () => Mem.small() ? LV.small : LV.big;
+Land.lvm = (S, o, lv) => Math.abs(o[0] - lv.ox) >= S.mv || Math.abs(o[2] - lv.oz) >= S.mv || Math.abs(o[1] - lv.oy) >= S.mv;   // has the player gone far enough for a new window
+Land.lvo = (S, px, py, pz) => { const a = S.al, g = v => (Math.floor(v) >> a) << a; return [g(px - S.w / 2), clamp(g(py - S.dn), 0, LSY - S.h), g(pz - S.w / 2)]; };
 Land.fr = 0;     // 1 inside a frame of the game (frame(), 99_main.js)
 Land.spy = null; // (L, cx, cz): a column looked at inside a frame and not there (98_perf.js)

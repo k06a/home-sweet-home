@@ -44,7 +44,7 @@ void main(){
   // well under the ground there means no picture; above it there, a column it starts inside is a real wall (a cliff at the border).
   float s0 = s; bool known = false;
   { float st = float(2 << k), sp = s0 - st*3.;
-    if (sp > 0.) { ivec2 c = ivec2(floor((e + dir*sp)/st)); uint v = U32(texelFetch(uClip, ivec3(c & uMsk, 0), 0));
+    if (sp > 0.) { ivec2 c = ivec2(floor((e + dir*sp)/st)); uint v = U32(texelFetch(uClip, ivec3(c & uMsk, ${RAYC}), 0));
       if (((v >> 11) & 1u) == 1u && ((v >> 9) & 3u) == uint(((c.x >> uSh) & 1) | (((c.y >> uSh) & 1) << 1))) { if (uEye.y + sl*sp + bend(sp) < float(v & 511u) - st*1.5) discard; known = true; } } }
   for (int i = 0; i < 900; i++) {
     if (s >= sEnd) { if (k >= uTop) break; k++; sEnd = k >= uTop ? SAT(uFar + 40.) : SAT(float(4 << k)*uLodC/dth); continue; }
@@ -62,7 +62,7 @@ void main(){
       if ((sl + 2.*uPl.z*max(0., s - uPl.w) >= 0. && yin > m) || (sl + 2.*uPl.z*max(0., sT - uPl.w) <= 0. && yT > m)) { hp = -1.; ax = tt.x < tt.y ? 0 : 1; s = max(sT, s + st*.001); continue; }
     }
     vec2 tb = ((vec2(c) + sg)*st - e)*inv; float se = min(min(tb.x, tb.y), sEnd);
-    vec4 t = texelFetch(uClip, ivec3(c & uMsk, k - ${RAYK}), 0);
+    vec4 t = texelFetch(uClip, ivec3(c & uMsk, k - ${RAYK - RAYC}), 0);
     uint v = U32(t);
     if (((v >> 11) & 1u) == 1u && ((v >> 9) & 3u) == uint(((c.x >> uSh) & 1) | (((c.y >> uSh) & 1) << 1))) {
       // kinds of a hit: 1 the side of a column, 2 its top; 3-5 the side, top and underside of a crown; 6 a trunk
@@ -74,7 +74,7 @@ void main(){
       else {
         if (yout < h) { best = s + (se - s)*(yin - h)/(yin - yout); kind = 2; hy = h; w = v; }
         if (k < ${RAYK + RAYC}) {
-          uint u = U32(texelFetch(uClip, ivec3(c & uMsk, k + ${LODN - 2 * RAYK}), 0)); float th = float((u >> 9) & 63u)*2.;
+          uint u = U32(texelFetch(uClip, ivec3(c & uMsk, k - ${RAYK}), 0)); float th = float((u >> 9) & 63u)*2.;
           if (th > 0.) {
             // a crown is a slab over the column with air under it: the ray passes below, between the trunks
             float cb = float(u & 511u), ct = cb + th, sc = 1e9, cy = 0.; int kc = 0;
@@ -113,7 +113,8 @@ void main(){
   o = vec4(mix(c, fogC(uFogCol, fN), fw2), 1.);
 }`;
 const RayFar = {
-  on: !IN_WORKER, P: null, tex: null, mx: null, rs: 512, ts: 4, skip: 1, bench: 0, own: null, zero: null, land: null, dirt: [.4, .3, .2], bark: [.3, .2, .1], ms: 0, n: 0,
+  on: !IN_WORKER, P: null, tex: null, mx: null, nl: 1, lowT: 0, low: 20000,   // low: ms a level is out of use before its layer of the texture is given back (layers)
+  rs: 512, ts: 4, skip: 1, bench: 0, own: null, zero: null, land: null, dirt: [.4, .3, .2], bark: [.3, .2, .1], ms: 0, n: 0,
   // the texture belongs to one land at a time (the world the player walks in)
   // The side of the texture follows the ring it has to hold. A level keeps its tiles out to 1.3 of its ring and asks again for any
   // tile missing within 1.08 of it, so two tiles one turn of the texture apart (2·(2.16·lodC + 61) cells) would push each other
@@ -133,17 +134,36 @@ const RayFar = {
     if (!this.P) try { this.P = compile(VS_RAY, FS_RAY); } catch (e) { this.fail(L, e); return false; }
     while (gl.getError()) ;
     if (this.tex) { gl.deleteTexture(this.tex); gl.deleteTexture(this.mx); }
-    const n = LODN - RAYK + RAYC, rs = this.rs, nt = rs >> 5; this.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, rs, rs, n);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    const rs = this.rs, nt = rs >> 5; this.nl = this.want(L); this.lowT = 0; this.tex = this.make(this.nl);
     // the highest top of every tile, in twos (0: no tile there): the ray skips a tile it flies over
     this.mx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.mx); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8, nt, nt, LODN - RAYK);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.own = []; for (let i = 0; i < LODN - RAYK; i++) this.own.push(new Float64Array(nt * nt).fill(NaN));
-    this.zero = this.zero || new Uint8Array(LODT * LODT * 4); this.land = L; Mem.setTex('ray', rs * rs * n * 4);
+    this.zero = this.zero || new Uint8Array(LODT * LODT * 4); this.land = L;
     if (gl.getError() === gl.OUT_OF_MEMORY) { this.fail(L, 'no memory for the texture'); return false; }
     const u8 = new Uint8Array(16); L._fill(L.B.dirt, u8, 0); this.dirt = [u8[8] / 255, u8[9] / 255, u8[10] / 255]; L._fill(L.B.bark, u8, 0); this.bark = [u8[8] / 255, u8[9] / 255, u8[10] / 255];
     return true;
+  },
+  // The texture holds a layer for every level in use and no more (the coarse twins of the first RAYC levels lie first, so the levels
+  // are added and taken at the end). On the ground the view ends within the first level or two; all LODN − RAYK of them are wanted
+  // only from high in the air: 3 layers of 7 on a phone, 12 MB of 29. A level that comes into use gets its layer at once, the rest is
+  // copied on the card and nothing is asked for again; a level out of use for `low` ms gives its layer back.
+  want(L) { return clamp(L.lodTop() - RAYK + 1, 1, LODN - RAYK); },
+  make(nl) {
+    const rs = this.rs, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, rs, rs, RAYC + nl);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    Mem.setTex('ray', rs * rs * (RAYC + nl) * 4); return t;
+  },
+  layers(L, nl) {
+    nl = clamp(nl, 1, LODN - RAYK); if (nl === this.nl || !this.tex) return;
+    const rs = this.rs, old = this.tex, keep = RAYC + Math.min(nl, this.nl), rd = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), fb = gl.createFramebuffer(), t = this.make(nl);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
+    for (let i = 0; i < keep; i++) { gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, old, 0, i); gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, 0, 0, rs, rs); }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rd); gl.deleteFramebuffer(fb); gl.deleteTexture(old);
+    // the tiles of a level whose layer is gone are gone with it (the plan has let them go already, all but a late one)
+    for (let l = nl; l < this.nl; l++) { const m = L.lods[RAYK + l]; this.own[l].fill(NaN); for (const x of m.values()) x.mesh.free(); m.clear(); }
+    this.tex = t; this.nl = nl; this.lowT = 0;
   },
   drop(L) { if (this.land !== L) return; if (this.tex) { gl.deleteTexture(this.tex); gl.deleteTexture(this.mx); } this.tex = null; this.land = null; Mem.setTex('ray', 0); },
   // a tile of the field goes into its place in the texture; the tile that lay there (one turn of the texture away) is forgotten
@@ -152,8 +172,9 @@ const RayFar = {
     const l = k - RAYK, tm = (1 << this.ts) - 1, X = tx & tm, Z = tz & tm, sl = X + (Z << this.ts), key = ckey(tx, tz), old = this.own[l][sl];
     if (old === old && old !== key) L.lods[k].delete(old);
     this.own[l][sl] = key;
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buf, 0, LODT * LODT * 4));
-    if (l < RAYC) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, LODN - RAYK + l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buf, LODT * LODT * 4, LODT * LODT * 4));
+    if (l >= this.nl) this.layers(L, l + 1);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, RAYC + l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buf, 0, LODT * LODT * 4));
+    if (l < RAYC) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buf, LODT * LODT * 4, LODT * LODT * 4));
     const u = new Uint32Array(d.buf), nn = LODT * LODT; let m = 1;
     for (let q = 0; q < nn; q++) { let h = u[q] & 511; if (u.length > nn) { const c = u[nn + q], th = (c >>> 9 & 63) * 2; if (th && (c & 511) + th > h) h = (c & 511) + th; } if (h > m) m = h; }
     this.one = this.one || new Uint8Array(1); this.one[0] = Math.min(255, m + 1 >> 1);
@@ -163,14 +184,15 @@ const RayFar = {
   clear(L, k, tx, tz) {
     if (this.land !== L || !this.tex) return;
     const l = k - RAYK, tm = (1 << this.ts) - 1, X = tx & tm, Z = tz & tm, sl = X + (Z << this.ts); if (this.own[l][sl] !== ckey(tx, tz)) return;
-    this.own[l][sl] = NaN; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.zero);
-    if (l < RAYC) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, LODN - RAYK + l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.zero);
-    this.one[0] = 0; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.mx); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X, Z, l, 1, 1, 1, gl.RED, gl.UNSIGNED_BYTE, this.one); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    this.own[l][sl] = NaN; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex); if (l < this.nl) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, RAYC + l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.zero);
+    if (l < RAYC) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X * LODT, Z * LODT, l, LODT, LODT, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.zero);
+    this.one = this.one || new Uint8Array(1); this.one[0] = 0; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.mx); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, X, Z, l, 1, 1, 1, gl.RED, gl.UNSIGNED_BYTE, this.one); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   },
   // one pass over the pixels nothing nearer has covered (the depth test against the far plane does that for free)
   draw(L, cam, ro) {
     { const rs = this.need(L); if (rs !== this.rs) { this.rs = rs; this.ts = Math.log2(rs) - 5; L.rayDrop(); this.drop(L); } }   // another size: the tiles come again
     const top = L.lodTop(); if (top < RAYK || this.land !== L || !this.tex || !ro.fogR) return;
+    { const n = this.want(L); if (n > this.nl) this.layers(L, n); else if (n === this.nl) this.lowT = 0; else if (!this.lowT) this.lowT = now(); else if (now() - this.lowT > this.low) this.layers(L, n); }
     const u = this.P.u, t = Math.tan(cam.fov / 2), r = Render.cur, sx = cam.sx || t * cam.aspect, sy = cam.sy || t, dy = Render.day;
     gl.useProgram(this.P.p);
     gl.uniform4f(u.uRect, r[0], r[1], r[2], r[3]); gl.uniform3fv(u.uF, cam.sf || cam.f);

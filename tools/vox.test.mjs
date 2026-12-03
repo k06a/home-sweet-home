@@ -62,7 +62,7 @@ if (!PART || PART === 'unit') {
   }
   // the rule in the source
   const land = fs.readFileSync(path.join(SRC, '32_land.js'), 'utf8'), lt = land.slice(land.indexOf('  lightTick(ms) {'), land.indexOf('  free() {', land.indexOf('  lightTick(ms) {')));
-  ok(/lv\.miss = this\.box\(lv\.view\(\), lv\.ox, lv\.oy, lv\.oz, LW, LH, LW\)/.test(lt) && !/subarray|\.ch\[/.test(lt), 'the light window is filled by Land.box, not by a walk of its own');
+  ok(/lv\.miss = this\.box\(lv\.view\(\), lv\.ox, lv\.oy, lv\.oz, lv\.sx, lv\.sy, lv\.sz\)/.test(lt) && !/subarray|\.ch\[/.test(lt), 'the light window is filled by Land.box, not by a walk of its own');
   const box = land.slice(land.indexOf('  box(dst, x0, y0, z0, nx, ny, nz) {'), land.indexOf('  // ---- one column of the tree'));
   ok(box.length > 50 && !/this\.(?:col|own|gen|look)\(/.test(box), 'Land.box makes no column: it reads the ones there');
 }
