@@ -103,10 +103,20 @@ const SL2 = `(()=>{ const out = {}, H = G.Hdr, E = G.GLOW.E, [w, h] = HW, sw = (
   out.bad = best; out.max = +mx.toFixed(2);
   /* both ways slow: it stays on, at the cheaper of the two (here the read-back is the dearer, so back to the copy), and that is settled */
   SLOW.read = 400; out.b = RUN(60); out.costs = [H.cost.copy, H.cost.read]; out.c = RUN(80); out.frames = H.frames;
-  /* off by the player */
-  sw().click(); out.d = RUN(2);
+  /* off by the player: off holds nothing (the device, the textures, the read-back buffers, the memory counted for them), and the
+     story of a visit says whether the second graphics API was in use */
+  const held = () => ({ dev: !!H.dev, tex: !!H.tex, sink: !!H.sink, pb: !!H.pb, pipe: !!H.pipe, state: H.state, mem: G.Mem.texs.hdr || 0, tell: H.tell(), snap: (/ · (hdr [^·]*?)( ·|$)/.exec(G.Log.snap()) || [])[1] || '' });
+  window.HELD = held; window.DEV0 = H.dev; out.on = held(); sw().click(); out.d = RUN(2); out.off = held(); out.crumb = G.Log.lines.filter(l => l[1] === 'ui').slice(-2).map(l => l[2]).join(',');
+  /* on again: a start from the beginning */
+  sw().click(); out.re0 = ST();
+  return JSON.stringify(out); })()`.replace(/\n/g, ' ');
+const SL2B = `(()=>{ const out = {}, H = G.Hdr, sw = () => document.querySelector('#menu [data-act=m-hdr]'); out.re = RUN(40); out.reH = HELD(); out.newDev = H.dev !== DEV0;
+  /* off while the browser is still answering the start: that start gives up, nothing is left behind */
+  sw().click(); sw().click(); out.r1 = H.state; sw().click(); out.r2 = HELD();
+  return JSON.stringify(out); })()`.replace(/\n/g, ' ');
+const SL2C = `(()=>{ const out = {}, H = G.Hdr, sw = () => document.querySelector('#menu [data-act=m-hdr]'); out.r3 = HELD(); out.r3s = RUN(3);
   /* a start the browser refuses */
-  H.dev = null; H.state = 'off'; navigator.gpu.requestAdapter = async () => null; sw().click(); out.e0 = ST();
+  navigator.gpu.requestAdapter = async () => null; sw().click(); out.e0 = ST();
   return JSON.stringify(out); })()`.replace(/\n/g, ' ');
 const SL3 = `(()=>{ const out = {}, H = G.Hdr, W = G.Walk; out.e = RUN(2); delete navigator.gpu.requestAdapter;
   /* the picture was lost with HDR on in this build */
@@ -119,7 +129,9 @@ const SL3 = `(()=>{ const out = {}, H = G.Hdr, W = G.Walk; out.e = RUN(2); delet
   return JSON.stringify(out); })()`.replace(/\n/g, ' ');
 
 const run = (steps, env) => {
-  const out = execFileSync('node', [path.join(ROOT, 'tools/shot.mjs'), ...steps], { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, ...env } });
+  // (TEE=file: the steps' output is also written to that file as it comes, to see where a run stands or hangs)
+  const args = [path.join(ROOT, 'tools/shot.mjs'), ...steps], o = { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, ...env } };
+  const out = process.env.TEE ? execFileSync('bash', ['-c', 'node "$@" | tee -a "$TEE"', 'tee', ...args], o) : execFileSync('node', args, o);
   const err = out.split('\n').filter(l => /\[pageerror\]|\[eval error\]|\[until\] gave up/.test(l)); if (err.length) console.log(err.join('\n'));
   const r = out.split('\n').filter(l => l.startsWith('=> {')).map(l => JSON.parse(l.slice(3)));
   if (!r.length) console.log(out.split('\n').slice(-12).join('\n'));
@@ -163,7 +175,7 @@ if (!PART || PART === 'set') {
   ok(R.onU === 1 && R.onW && R.onOn, '🌈 on again: the HDR way is wanted again');
 }
 if (!PART || PART === 'slow') {
-  const res = run([...SCENE, SL0, 'until:G.Hdr.state !== "init"', SL1, 'until:G.Hdr.got', SL2, 'until:G.Hdr.state !== "init"', SL3], { W: '480', H: '360' }), [A, B, C] = res; console.log(A, B, C);
+  const res = run([...SCENE, SL0, 'until:G.Hdr.state !== "init"', SL1, 'until:G.Hdr.got', SL2, 'until:G.Hdr.state !== "init"', SL2B, 'wait:1500', SL2C, 'until:G.Hdr.state !== "init"', SL3], { W: '480', H: '360' }), [A, B, B2, B3, C] = res; console.log(A, B, B2, B3, C);
   const same = (s, n) => ok(s.sw === s.lit && (!s.sw || s.state !== 'on' || s.shown), 'the switch shows what the screen shows (' + n + '): switch ' + s.sw + ', lit ' + s.lit + ', ' + s.state + (s.shown ? ', shown' : ''));
   ok(A.a0.state === 'on' && A.a0.way === 'copy' && A.a0.sw, 'switched on by the player, the copy way first');
   ok(A.mid.state === 'on' && A.mid.way === 'copy', 'the governor does not judge a way by its first frames: ' + A.mid.way);
@@ -179,7 +191,15 @@ if (!PART || PART === 'slow') {
   same(B.c, 'slow for long');
   ok(B.d.user === 0 && !B.d.sw && !B.d.shown, 'off by the player: off');
   same(B.d, 'off');
-  ok(C.e.state === 'fail' && !C.e.sw && C.e.why === 'fail' && /no WebGPU adapter/.test(C.e.err) && C.e.toast.includes('no WebGPU adapter'), 'a start the browser refuses: off, the toast has the browser\'s words: ' + C.e.toast);
+  ok(B.on.dev && B.on.tex && B.on.mem > 0 && /^hdr on (copy|read)/.test(B.on.tell) && B.on.snap === B.on.tell, 'HDR on holds a WebGPU device and its pictures, counted (' + (B.on.mem / 1048576).toFixed(1) + ' MB), and the story of a visit says so: "' + B.on.snap + '"');
+  ok(!B.off.dev && !B.off.tex && !B.off.sink && !B.off.pb && !B.off.pipe && B.off.state === 'off' && B.off.mem === 0, 'off holds nothing: no device, no texture, no read-back buffer, no memory counted: ' + JSON.stringify(B.off));
+  ok(B.off.tell === '' && B.off.snap === '' && /m-hdr,hdr off/.test(B.crumb), 'and the story of a visit says it is off (no "hdr" in the state, the press written as "' + B.crumb + '")');
+  ok(B2.re.state === 'on' && B2.re.shown && B2.re.sw && B2.newDev && B2.reH.mem > 0, 'on again: a start from the beginning with a device of its own, and the picture is back: ' + B2.re.state + (B2.re.shown ? ', shown' : ''));
+  same(B2.re, 'on again');
+  ok(B2.r1 === 'init' && B2.r2.state === 'off' && !B2.r2.dev, 'switched off while the browser was still answering the start: off at once (' + B2.r1 + ' → ' + B2.r2.state + ')');
+  ok(B3.r3.state === 'off' && !B3.r3.dev && !B3.r3.tex && B3.r3.mem === 0 && !B3.r3s.shown && !B3.r3s.sw, 'and the start that was on its way left nothing behind: ' + JSON.stringify(B3.r3));
+  same(B3.r3s, 'off during a start');
+  ok(B3.e0.state === 'init' && C.e.state === 'fail' && !C.e.sw && C.e.why === 'fail' && /no WebGPU adapter/.test(C.e.err) && C.e.toast.includes('no WebGPU adapter'), 'a start the browser refuses: off, the toast has the browser\'s words: ' + C.e.toast);
   same(C.e, 'refused');
   ok(C.f.why === 'lost' && !C.f.sw, 'the picture lost as HDR came on in this build: off, by the name "lost"'); same(C.f, 'lost');
   ok(C.g.why === 'glow' && !C.g.sw, 'Glow at zero: off, by the name "glow"'); same(C.g, 'glow');

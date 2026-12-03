@@ -29,6 +29,10 @@
 //   never takes it back for speed (the frame rate controller pays with the distance of the view, as for any other cost). Only what
 //   cannot be shown goes off (the screen, the browser's refusal, a picture lost as HDR came on), and then the switch shows it and
 //   says why (Hdr.lit, Hdr.why, Hdr.onoff): the switch shows what the screen shows.
+//   The switch off holds nothing (Hdr.drop): the WebGPU device, its canvas, the textures and the read-back buffers are given back,
+//   so with HDR off the page has one graphics API again, as before HDR existed. A second API in a page is what HDR costs a phone
+//   (WebKit's GPU process is killed for memory where a computer's is not: bugs.webkit.org 303203, 302711), so "off" must be a way
+//   out that really is one, and the story of a visit (Log.snap) says whether HDR was in use when the visit ended.
 const FS_BDOWN = `#version 300 es
 precision highp float;
 uniform sampler2D uT; uniform vec2 uPx; uniform float uFirst; out vec4 o;
@@ -95,7 +99,7 @@ struct U { k: vec4f };   // x: E, y: levels, z: the height of a picture read bac
 }`;
 const Hdr = {
   state: 'off', want: 0, dry: false, sink: null, mq: null, dev: null, ctx: null, cv: null, tex: null, tw: 0, th: 0, pipe: null, bind: null, ubuf: null, shown: false, frames: 0, ms: 0, ema: 0, last: 0, grab: 0, got: null, err: '',
-  way: 'copy', cost: {}, mem: 0, born: 0, lo: 1e9, judged: 0, cap: null, lost: 0, fresh: 0, onoff: null, pb: null, pn: 0, pi: 0, pend: null, cpu: null,
+  way: 'copy', cost: {}, mem: 0, born: 0, lo: 1e9, judged: 0, cap: null, lost: 0, fresh: 0, onoff: null, pb: null, pn: 0, pi: 0, pend: null, cpu: null, gen: 0,
   user: 1,   // the player's HDR switch (store 'hdr', 🌈 in ☰ → Screen and sound): on by default, it only ever matters on an HDR screen
   // ?hdr=1 always, ?hdr=0 never, else the player's switch and the screen, which says whether it shows more than white
   init() {
@@ -103,7 +107,7 @@ const Hdr = {
     const m = /[?&]hdr=(\d)/.exec(location.search); this.want = m ? (+m[1] ? 2 : -1) : 0; this.user = store.get('hdr', 1) ? 1 : 0;
     const hw = store.get('hdrWay', 0); if (hw && hw[0] === BUILD.n && hw[1] === 'read') this.way = 'read';   // what this device chose in this build: not measured again on every visit
     canvas.addEventListener('webglcontextlost', () => { if (this.blame()) store.set('hdrLost', BUILD.n); });
-    this.mq = matchMedia('(dynamic-range: high)'); const ch = () => this.check(); if (this.mq.addEventListener) this.mq.addEventListener('change', ch); this.check();
+    this.mq = matchMedia('(dynamic-range: high)'); const ch = () => this.sync(); if (this.mq.addEventListener) this.mq.addEventListener('change', ch); this.check();
   },
   wanted() { Glow.init(); return Glow.ok && Glow.k > 0 && (this.want > 0 || this.want === 0 && this.user && this.can() && store.get('hdrLost', 0) !== BUILD.n); },
   now() { return performance.now(); },
@@ -124,11 +128,28 @@ const Hdr = {
     this.init(); this.user = on ? 1 : 0; store.set('hdr', this.user);
     if (on) {
       store.set('hdrLost', 0); this.lost = 0;
-      if (this.state === 'fail') { this.dev = null; this.tex = null; this.tw = 0; }   // a refused start is made again from the beginning
-      if (this.state === 'fail') { this.state = 'off'; this.err = ''; }
-      this.check();
-    } else this.hide();
+      if (this.state === 'fail') { this.drop(); this.err = ''; }   // a refused start is made again from the beginning
+    }
+    this.sync();
   },
+  // after anything that decides whether an HDR picture is wanted at all (the switch, the ✨ slider, the screen): start it, or give
+  // everything back. (What only interrupts the picture, an instrument at the eye or VR, is Hdr.live: the canvas is hidden for a while)
+  sync() { if (this.wanted()) this.check(); else if (this.state !== 'fail') this.drop(); },
+  // Off holds nothing: the device, its canvas, the textures, the read-back buffers go back to the system, and a start still on its
+  // way gives up (gen). On again is a start from the beginning.
+  drop() {
+    this.gen++; this.hide(); this.unread();
+    const dev = this.dev; this.dev = null;   // (first: dev.lost of a device destroyed here must find another one in its place and do nothing)
+    for (const k of ['tex', 'sink', 'ubuf']) { if (this[k]) try { this[k].destroy(); } catch (e) {} this[k] = null; }
+    if (this.ctx) try { this.ctx.unconfigure(); } catch (e) {}
+    if (this.cv) this.cv.remove();
+    this.cv = this.ctx = this.pipe = this.bind = null; this.tw = this.th = 0;
+    if (dev) try { dev.destroy(); } catch (e) {}
+    if (this.mem) Mem.setTex('hdr', this.mem = 0);
+    this.state = 'off';
+  },
+  // one line for the story of a visit (Log.snap): is the second graphics API in use, by which way, at what cost
+  tell() { return this.state === 'off' ? '' : 'hdr ' + this.state + (this.state === 'on' ? ' ' + this.way + (this.shown ? ' ' + this.ema.toFixed(1) + ' ms' : ' idle') : ''); },
   // what the 🌈 switch shows: the picture goes (or is about to go) to the screen in HDR. Never "on" over an ordinary picture.
   lit() { return (this.want > 0 || !!this.user) && this.wanted() && this.state !== 'fail'; },
   // why nothing is shown in HDR ('' when it is): 'screen' shows nothing over white, 'gpu' the browser has no way to send it there,
@@ -144,14 +165,15 @@ const Hdr = {
     return this.want === 0 && store.get('hdrLost', 0) === BUILD.n ? 'lost' : '';
   },
   // HDR cannot be shown after all: the switch must show it at once and say why (70_walk.js listens)
-  fall(state, err) { this.state = state; this.err = err; this.hide(); console.warn('HDR off: ' + err); if (this.onoff) this.onoff(); },
+  fall(state, err) { this.drop(); this.state = state; this.err = err; console.warn('HDR off: ' + err); if (this.onoff) this.onoff(); },
   check() { if (this.wanted() && this.state === 'off' && navigator.gpu) this.start().catch(e => this.fall('fail', String(e && e.message || e))); },
   async start() {
-    this.state = 'init';
-    const ad = await navigator.gpu.requestAdapter(); if (!ad) throw new Error('no WebGPU adapter');
-    const dev = this.dev = await ad.requestDevice();
+    this.state = 'init'; const g = ++this.gen;   // (switched off while the browser was still answering: this start gives up, Hdr.drop)
+    const ad = await navigator.gpu.requestAdapter(); if (g !== this.gen) return; if (!ad) throw new Error('no WebGPU adapter');
+    const dev = await ad.requestDevice(); if (g !== this.gen) { dev.destroy(); return; }
+    this.dev = dev;
     // a lost device is asked for again, but not for ever: lost three times running, each soon after its start, is a refusal
-    dev.lost.then(i => { if (this.dev !== dev) return; this.dev = null; this.tex = null; this.tw = 0; this.state = 'off'; this.hide(); if (i.reason === 'destroyed') return;
+    dev.lost.then(i => { if (this.dev !== dev) return; this.drop(); if (i.reason === 'destroyed') return;
       this.lost = performance.now() - this.born < GLOW.hdrLost * 1000 ? this.lost + 1 : 0;
       if (this.lost >= 3) this.fall('fail', 'WebGPU device lost: ' + (i.message || i.reason)); else setTimeout(() => this.check(), 2000); });
     if (!this.dry) {
@@ -207,7 +229,9 @@ const Hdr = {
       this.bind = dev.createBindGroup({ layout: this.pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: this.tex.createView() }, { binding: 1, resource: { buffer: this.ubuf } }] });
       if (cv) { cv.width = w; cv.height = h; } else { if (this.sink) this.sink.destroy(); this.sink = dev.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }); }
     }
-    const mb = w * h * (rd ? 24 : 12); if (mb !== this.mem) Mem.setTex('hdr', this.mem = mb);
+    // what it holds: the texture of codes (4 bytes a pixel), the canvas (16-bit floats, 8 bytes, and a browser keeps a chain of them:
+    // counted as three, WebKit's number), and by the read-back way two pixel buffers and their copy on the CPU
+    const mb = w * h * (rd ? 40 : 28); if (mb !== this.mem) Mem.setTex('hdr', this.mem = mb);
     if (cv) { const css = rt.k / Render.dpr, sw = w * css + 'px', sh = h * css + 'px'; if (cv.style.width !== sw) cv.style.width = sw; if (cv.style.height !== sh) cv.style.height = sh; }
     let got = true;
     if (rd) got = this.read(rt, w, h);

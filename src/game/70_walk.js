@@ -561,7 +561,7 @@ const Walk = {
       case 'night': { if (!Net.admin()) { Net.owner(); break; } const n = !this.night; this.setNight(n); if (Net.role) Net.clockT = 0; toast(n ? '🌙 ' + tr('Ночь', 'Night') : '🌞 ' + tr('День', 'Day'), 1200); break; }   // the clock is the owner's: guests get the jump with it
       case 'm-hdr': {   // 🌈 light over white on an HDR screen (20_hdr.js). The switch shows what the screen shows (Hdr.lit), so a press asks
         // for the other; when HDR cannot come on, the reason is said instead of "on" (hdrSay) and the switch stays off
-        const on = !Hdr.lit(); Hdr.set(on); const y = on && Hdr.why();
+        const on = !Hdr.lit(); Hdr.set(on); const y = on && Hdr.why(); Log.crumb('hdr ' + (on ? (y ? 'no: ' + y : 'on') : 'off'));   // (the story of a visit says which way each press went)
         if (y) this.hdrSay(y); else this.said('🌈 ', 'HDR', on); this.menu(1); break; }
       case 'm-sun': Sky.classic = !Sky.classic; store.set('light', Sky.classic ? 0 : 1); Sky.cd = this.dayT < DAY_S ? 1 : 0; this.said('🌅 ', tr('Реалистичный свет', 'Realistic light'), !Sky.classic); this.menu(1); break;
       case 'm-wx': if (!Wx.setMode(+b.dataset.m || 0)) Net.owner(); this.menu(1); break;   // the weather: as the world goes, or the one chosen here (by the owner of a shared world)
@@ -658,7 +658,7 @@ const Walk = {
       case 'bias': Quality.bias = clamp(+v || 0, -2, 2); Quality.skip = true; if (fin) store.set('qbias', Quality.bias); break;
       case 'sens': this.sens = v; if (fin) store.set('sens', v); break;
       case 'fsp': this.fspd = FLY_SPEEDS[v] || 1; if (fin) store.set('fspd', this.fspd); break;
-      case 'glow': Glow.setK(GLOW.ks[v] ?? 1); if (fin) Hdr.check(); break;   // read every frame by Glow.uni: nothing to rebuild
+      case 'glow': Glow.setK(GLOW.ks[v] ?? 1); if (fin) Hdr.sync(); break;   // read every frame by Glow.uni: nothing to rebuild
       case 'tk': if (!Net.admin()) { Net.owner(); const r = $('[data-rng=tk]', this.hud); if (r) r.value = Math.max(0, TIME_SPEEDS.indexOf(this.tk)); break; } this.setTk(TIME_SPEEDS[v] || 1); if (Net.role) Net.clockT = 0; break;   // the pace is the owner's: guests get it with the clock
     }
     const b = $(`[data-rv="${k}"]`, this.hud); if (b) b.textContent = this.rngLabel(k);
