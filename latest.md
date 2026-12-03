@@ -1,15 +1,16 @@
-Build 407 (38cb455), 2026-12-02T12:41:02.169Z
+Build 515 (825ef79), 2026-12-03T03:59:12.532Z
 
-Build 407: 3 run(s)
+Build 515: 3 run(s)
 
-| scenario | CPU mean | p95 | max | spikes/min | miss | sync gens | draws | top systems (ms/frame) |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| idle | 5.49 | 8.90 | 27.8 | 15.0 | 0% | 8.00 | 666 | Land.drawPass 0.66, Town.update 0.63, BigMap.sample 0.62, Walk.scene 0.43 |
-| night | 4.48 | 7.30 | 15.2 | 0.00 | 0% | 3.00 | 840 | Land.drawPass 0.56, Walk.scene 0.42, Town.update 0.41, Town.draw 0.37 |
-| drive | 56.9 | 123 | 189 | 25.0 | 80% | 132 | 240 | Land.gen 19.6⚠️, Land.lightTick 13.2⚠️, Land.lodData 9.51, Flora.draw 1.97 |
-| flight | 134 | 280 | 679 | 14.6 | 90% | 83.0 | 73.0 | Land.gen 68.8⚠️, Land.lightTick 23.1⚠️, Folk.update 8.72, Land.lodData 7.12 |
-| tunnel | 13.3 | 55.7 | 307 | 165 | 5% | 67.0 | 337 | Land.gen 2.41⚠️, Land.lightTick 1.92⚠️, Folk.update 1.31, Land.lodData 1.30 |
-| taxi | 10.0 | 28.6 | 109 | 188 | 0% | 139 | 850 | Land.lodData 1.74, Land.gen 1.25⚠️, Town.update 1.05⚠️, Land.lightTick 0.92 |
-| map | 41.5 | 140 | 172 | 112 | 0% | 21.0 | 420 | Land.lodData 17.1, Flora.draw 7.00, Land.gen 4.09⚠️, BigMap.sample 2.01 |
+| scenario | CPU mean | p95 | max | slow/min | spikes/min | miss | sync gens | read gens | draws | top systems (ms/frame) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| idle | 12.0 | 24.0 | 95.6 | 7.49 | 22.5 | 0% | 0.00 | 0.00 | 368 | Town.update 1.84⚠️, Land.drawPass 1.03, Land.meshChunk 0.86, Town.draw 0.78 |
+| night | 6.75 | 11.2 | 39.5 | 0.00 | 12.0 | 0% | 0.00 | 0.00 | 368 | Town.update 0.99, Land.drawPass 0.83, Town.draw 0.51, BigMap.sample 0.39 |
+| drive | 64.0 | 139 | 557 | 451 | 9.92 | 88% | 67.0 | 0.00 | 97.0 | Land.lightTick 25.8⚠️, Land.gen 5.68⚠️, Lift.update 3.87, Town.update 3.54⚠️ |
+| flight | 21.3 | 59.3 | 996 | 89.9 | 204 | 0% | 3.00 | 0.00 | 43.0 | Folk.update 3.66, Herd.update 1.67, BigMap.sample 1.58, Nest.update 1.50 |
+| tunnel | 24.0 | 68.9 | 436 | 153 | 150 | 7% | 0.00 | 0.00 | 193 | Land.lightTick 4.60⚠️, Town.update 1.94⚠️, Sp.draw 1.65, Folk.update 1.54 |
+| taxi | 21.3 | 51.3 | 170 | 108 | 87.9 | 0% | 131 | 0.00 | 411 | Town.update 3.73⚠️, Land.gen 2.61⚠️, Land.lightTick 1.71⚠️, Land.lodData 1.48 |
+| cold | 8.06 | 15.1 | 281 | 33.1 | 42.8 | 4% | 2.00 | 0.00 | 196 | Land.meshChunk 0.81, BigMap.sample 0.68, Land.drawPass 0.65, Aqua.step 0.48 |
+| map | 26.7 | 88.0 | 566 | 45.0 | 59.0 | 0% | 5.00 | 0.00 | 145 | BigMap.focus 12.0, BigMap.sample 5.93, BigMap.roads 1.63, Land.gen 0.99⚠️ |
 
-Over budget (ms/frame, budget): flight Land.gen 68.75 > 0 · flight Land.lightTick 23.11 > 1 · drive Land.gen 19.56 > 0 · drive Land.lightTick 13.23 > 1 · map Land.gen 4.09 > 0 · tunnel Land.gen 2.41 > 0 · taxi Land.gen 1.25 > 0 · tunnel Land.lightTick 1.92 > 1
+Over budget (ms/frame, budget): drive Land.lightTick 25.76 > 1 · drive Land.gen 5.68 > 0 · tunnel Land.lightTick 4.60 > 1 · taxi Town.update 3.73 > 1 · taxi Land.gen 2.61 > 0 · drive Town.update 3.54 > 1 · drive Land.meshChunk 2.74 > 1 · map Land.gen 0.99 > 0
