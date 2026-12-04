@@ -15,6 +15,7 @@ const DRIVE_SAY = [tr('😱 Ой-ой, потише!', '😱 Whoa, slow down!'),
   tr('🫣 Держитесь!', '🫣 Hold on!'), tr('😆 Ещё, ещё!', '😆 Again, again!'), tr('😬 Осторожнее на поворотах!', '😬 Easy on the turns!')];
 const DRIVE_STEP = 2;   // cells: a step the wheels climb (a kerb, a terrace of a hill); anything higher is hit (78_crash.js)
 const DRIVE_LIFT = 8;   // cells: how far up a driver of the game that is in blocks is lifted out of them (a hill, a kerb); deeper: the nearest free pose (Drive.unstick)
+const DRIVE_FOOT = { up: 1, dn: 2, hh: 8 };   // somebody on foot at a door: the step they take up and down, their height (Nav.feet, Nav.pass)
 const HORSE_STEP = 4, HORSE_JUMP = 6.2, HORSE_DRAFT = 6, HORSE_SWIM = 13;   // cells: a ledge the horse steps over, how high its jump lifts it, how deep it sits in the water when it swims; and its speed there
 const CAMEL_JUMP = 3.4, CAMEL_KNEEL = 4.8, CAMEL_T = 2.6;   // cells: a camel only hops over a low wall; how far its body sinks when it kneels (the belly on the ground); seconds to kneel, take the rider on or off and rise
 const _wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
@@ -121,12 +122,31 @@ const Drive = {
   // (Drive.tr in tick), police officers (79_law.js), builders (79_fix.js), residents at their cars (77_folk_cars.js). From where they stand
   // (at) to the opening of the door of the seat (doorP), that door opens, then into the seat (q: the seat point of that body; the player's:
   // seatP); out the same steps backwards. B = Drive.board(...), then Drive.through(B, dt, o) each step: true when it is over ----
-  board(u, seat, k, at, q) { const d = this.door(u, seat); return { k, u, seat, at, q, t: 0, T: u.veh.sway ? CAMEL_T : d < 0 ? .6 : .95, d, m: 0 }; },
+  // (via: the seat whose door they go by, Drive.via; their own when none is given)
+  board(u, seat, k, at, q, via) { if (via == null) via = seat; const d = this.door(u, via); return { k, u, seat, via, at, q, t: 0, T: u.veh.sway ? CAMEL_T : d < 0 ? .6 : .95, d, m: 0 }; },
+  // is the opening of the door of seat k reached on foot from (x, z): a free walk for a body with its width (three lines a cell apart
+  // along the vehicle: the gaps of a picket fence let one line through, not a body)
+  walkIn(u, k, x, z, pf) {
+    const y = Math.floor(u.y + .01), [ex, ez] = this.beside(u, k, .5), ax = Math.sin(u.yaw), az = Math.cos(u.yaw);
+    for (const o of [0, 1, -1]) if (Nav.pass(x + ax * o, z + az * o, y, ex + ax * o, ez + az * o, pf || DRIVE_FOOT) < 0) return false;
+    return true;
+  },
+  // The door somebody on foot gets to seat n by, as the seat it belongs to: its own when the place beside it is a floor with a free walk
+  // to the opening (Drive.walkIn), else the door across the row: a vehicle that stands along a fence or a wall is got into and out of on
+  // its free side, across the seat, and nobody goes through what stands beside it. Its own too where neither side is free, where
+  // there is no door to open and where the land is not made. pf: the body on foot (DRIVE_FOOT when none: steps, no jumps)
+  via(u, n, pf) {
+    if (this.door(u, n) < 0) return n; pf = pf || DRIVE_FOOT; const y = Math.floor(u.y + .01), [a, b] = this.seatAB(u, n);
+    const ok = k => { const [x, z] = this.beside(u, k, 1.4), X = Math.floor(x), Z = Math.floor(z); return !Nav.loaded(X, Z) || Nav.feet(X, Z, y, pf, 0) >= 0 && this.walkIn(u, k, x, z, pf); };
+    if (ok(n)) return n;
+    for (let m = 0; m < u.veh.seats.length; m++) { const [c, d] = this.seatAB(u, m), dm = this.door(u, m); if (m !== n && Math.abs(c - a) < 1 && d * b < 0 && dm >= 0 && dm !== this.door(u, n) && ok(m)) return m; }
+    return n;
+  },
   through(B, dt, o) {
     const sm = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }, u = B.u, k = Math.min(1, (B.t += dt) / B.T), m = B.m = u.veh.sway ? sm((k - .33) / .34) : sm((k - .22) / .5), s = B.k === 'in' ? m : 1 - m, q = B.q || this.seatP(u, B.seat), at = B.at;
     if (B.d >= 0) {   // to the opening beside the seat on the level of the ground, then in (the door opens in the first third and shuts in the last)
       (u.inst.dr || (u.inst.dr = [0, 0, 0, 0]))[B.d] = sm(Math.min(k / .3, (1 - k) / .3));
-      const e = this.doorP(u, B.seat), f = s < .5 ? s * 2 : s * 2 - 1, A = s < .5 ? at : [e[0], at[1], e[1]], C = s < .5 ? [e[0], at[1], e[1]] : q;
+      const e = this.doorP(u, B.via == null ? B.seat : B.via), f = s < .5 ? s * 2 : s * 2 - 1, A = s < .5 ? at : [e[0], at[1], e[1]], C = s < .5 ? [e[0], at[1], e[1]] : q;
       o.x = A[0] + (C[0] - A[0]) * f; o.y = at[1] + (q[1] - at[1]) * Math.max(0, s * 2 - 1); o.z = A[2] + (C[2] - A[2]) * f;
     } else { o.x = at[0] + (q[0] - at[0]) * s; o.y = at[1] + (q[1] - at[1]) * s; o.z = at[2] + (q[2] - at[2]) * s; }   // no door (a bus, a bicycle, a horse): straight
     return k >= 1;
@@ -380,9 +400,10 @@ const Drive = {
   // the brink: would a vehicle on wheels at (x, z, yaw) stand with a wheel in the water or over an edge (the ground fallen away more than a
   // metre under a corner or an end of its body)? Only where the land is made (elsewhere nothing is known). The drivers of the game never
   // roll into either (Pilot.drive, Pilot.safe, Pilot.manIn feel along the way they take to stop). deep: only water that stands up to the
-  // seats there (the measure of Drive.sunk) — what a vehicle with its wheels in the water already still keeps out of (Pilot.edge)
-  brink(c, x, z, yaw, deep) {
-    const w = Walk.w; if (!w || !this.wheels(c)) return false;
+  // seats there (the measure of Drive.sunk) — what a vehicle with its wheels in the water already still keeps out of (Pilot.edge).
+  // all: how many of the points of its body are at one (0: none), for who asks whether a move makes it worse
+  brink(c, x, z, yaw, deep, all) {
+    const w = Walk.w; if (!w || !this.wheels(c)) return all ? 0 : false; let n = 0;
     for (const u of c.units) {
       const [ux, uz, uy, us, uc, sl] = this.upose(c, u, x, z, yaw), hl = Math.max(.3, u.len / 2 - .5), hw = Math.max(.2, u.wid / 2 - .5);
       for (const [a, b] of [[hl, -hw], [hl, hw], [-hl, -hw], [-hl, hw], [hl, 0], [-hl, 0]]) {
@@ -390,11 +411,11 @@ const Drive = {
         const gy = uy - sl * a, X = Math.floor(px), Z = Math.floor(pz);
         if (w.solid(X, Math.floor(gy) + 2, Z)) continue;   // a wall there (or a bank higher than a kerb): the physics' business, not a drop
         const g = Ground.cell(w, X, Z, Math.floor(gy) + 3, Math.floor(gy) - 4);
-        if (g < 0) { if (deep) continue; return true; }
-        const id = w.get(X, g + (deep ? Math.floor((u.veh.hip || 8) / 4 + 1) : 0), Z); if (id && w.transp[id] === 2) return true;
+        if (g < 0) { if (deep) continue; if (!all) return true; n++; continue; }
+        const id = w.get(X, g + (deep ? Math.floor((u.veh.hip || 8) / 4 + 1) : 0), Z); if (id && w.transp[id] === 2) { if (!all) return true; n++; }
       }
     }
-    return false;
+    return all ? n : false;
   },
   // a vehicle that rolls on wheels (not a boat, a ship, a flier, a train on its rails or an animal that swims)
   wheels(c) { const b = Veh.body(c) || Veh.body(c.units[0]); return !(c.boat || this.steed(c)) && (b == null || b === 'wheels' || b === 'board'); },

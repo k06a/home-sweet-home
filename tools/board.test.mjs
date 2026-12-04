@@ -100,8 +100,8 @@ for (const f of files) { const t = src(f); if (f !== '70_walk.js' && /\bgo = \{[
 
 // 6. the arrest: nobody is put into a seat of the car that takes the player
 {
-  const b = member('79_law.js', 'board') || '', k = member('79_law.js', 'backTick') || '';
-  if (!b) say('79_law.js has no member board()');
+  const b = member('79_law_arrest.js', 'board') || '', k = member('79_law.js', 'backTick') || '';
+  if (!b) say('79_law_arrest.js has no member board()');
   if (/Town\.seat\(|\.crew\.push\(/.test(b)) say('Law.board puts the officers into their seats: they walk to their doors and get in by them (Law.backTick, Drive.board)');
   if (/this\.road\(/.test(b)) say('Law.board sends the car off at once: it leaves when its crew is in (Law.dep)');
   if (!/Drive\.enter\(/.test(b)) say('Law.board does not take the player in by Drive.enter (the door of the back seat)');

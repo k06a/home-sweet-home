@@ -364,7 +364,8 @@ const Fix = {
   // the crew gets out at the doors of the cab
   out(s) {
     const c = s.car; if (!c) return; s.crew = [];
-    for (const o of c.crew.slice()) { const [x, z] = Drive.beside(c, o.seat, 1.4), q = [o.x, o.y, o.z], n = o.seat; Town.vacate(c, o); o.inst.legs = 0; o.inst.arms = 0; o.brd = Drive.board(c, n, 'out', [x, Spawn.life(null, x, z, { y: c.y, way: 1 }), z], q); Drive.through(o.brd, 0, o); /* out by the door of the seat: the one way, Drive.board */ o.yaw = c.yaw; o.nv = null; o.gait = 0; o.jy = 0; o.blk = 0; s.crew.push(o); }
+    for (const o of c.crew.slice()) { const n = o.seat, v = Drive.via(c, n), [x, z] = Drive.beside(c, v, 1.4), q = [o.x, o.y, o.z]; Town.vacate(c, o); o.inst.legs = 0; o.inst.arms = 0;
+      o.brd = Drive.board(c, n, 'out', [x, Spawn.life(null, x, z, { y: c.y, way: 1 }), z], q, v); Drive.through(o.brd, 0, o); /* out by the door of the seat: the one way, Drive.board */ o.yaw = c.yaw; o.nv = null; o.gait = 0; o.jy = 0; o.blk = 0; s.crew.push(o); }
     c.crew.length = 0; Sfx.play('door', c);
   },
   // and back in when the work is done; whoever is not back in time comes on board unseen
@@ -374,8 +375,8 @@ const Fix = {
       const o = s.crew[i];
       if (o.brd) { if (Drive.through(o.brd, dt, o)) { o.brd = null; s.crew.splice(i, 1); c.crew.push(o); } continue; }   // getting in by the door of the seat (Drive.board)
       let n = 0; while (c.occ[n]) n++;
-      const [x, z] = Drive.beside(c, n, 1.4);
-      if (Math.hypot(x - o.x, z - o.z) < 1) { const at = [o.x, o.y, o.z]; o.inst.legs = 1; o.inst.arms = n ? 0 : 4; Town.seat(c, o, n); o.brd = Drive.board(c, n, 'in', at, Drive.body(c, o.sz, o.sx, o.sy)); Sfx.play('door', c); continue; }
+      const v = Drive.via(c, n), [x, z] = Drive.beside(c, v, 1.4);
+      if (Math.hypot(x - o.x, z - o.z) < 1) { const at = [o.x, o.y, o.z]; o.inst.legs = 1; o.inst.arms = n ? 0 : 4; Town.seat(c, o, n); o.brd = Drive.board(c, n, 'in', at, Drive.body(c, o.sz, o.sx, o.sy), v); Sfx.play('door', c); continue; }
       this.walk(o, x, z, dt);
     }
     return !s.crew.length;

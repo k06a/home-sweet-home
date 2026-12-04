@@ -58,7 +58,9 @@ RULES:
   module is and what it keeps true for everyone else (not its history: that is in git and the release notes); the comment over a
   member says what it gives, in what units, and what it must not be asked. A member another file calls has such a comment.
 - **The layout the map reads is the layout of the code**: a declaration starts at column 0 (`const`, `let`, `var`, `class`,
-  `function`), a member two spaces in, each on a line of its own with its comment over it.
+  `function`), a member two spaces in, each on a line of its own with its comment over it. A module that goes on in another file
+  does so with `Object.assign(Name, {` at column 0 (`79_law_arrest.js`, `77_folk_cars.js`): the map lists it as a part of `Name`, and
+  `node tools/api.mjs Law.board` finds a member whichever file it is in.
 - **A unit that must be read whole stays small.** No new file over 100 KB, no new member over 16 KB, no new line over 400
   characters: a part with a contract of its own goes into a file of its own, a long member is cut into named steps, each of which
   reads without the others. The ones there are (10 files, 12 members, 192 lines at build 533) are a debt that only goes down.
@@ -278,10 +280,18 @@ General rules that come out of Anton's remarks and measurements. Each names the 
   seat, the officers by theirs, and the car stands until its crew is in. A car that has nothing left to come for turns back the moment
   the arrest is made (`Law.home`), so the street by it stays free. Nothing of it lasts for ever: an escort that gets nowhere and a ride
   that leaves no place behind for `LAW.stall` seconds end in a black moment (`Law.cut`, `Law.ashore`). `LAW=d` cases 11–14.
+  The arrest is a part of `Law` with a contract of its own, in a file of its own (`79_law_arrest.js`: what it takes, what it leaves).
 - **One body, one law at a time.** Two systems that each put the player somewhere every frame make them flicker between two places: a
   car under water put the player out (`Drive.drown`) and the ride put them back in. Whoever takes somebody out wins, and the holder
   changes its own state (`Law.cut`: the ride is over). And no driver of the game rolls on to where the water is up to the seats: with
-  its wheels wet already it still keeps out of the deep (`Pilot.edge`, `Drive.brink(…, deep)`). `LAW=d` cases 15–16.
+  its wheels wet already it still keeps out of the deep (`Pilot.edge`, `Drive.brink(…, deep)`), and with a part of its body over the
+  deep already it rolls out of it or along it, never to where more of it is in (`Drive.brink(…, all)` counts the points). The rule is
+  the driver's, so every way of driving has it: a manoeuvre feels the water and the edges along its moves as the drive along a way
+  does (`Pilot.man`: its plan knows the blocks, not the water), and stops where it is when a move would roll into either.
+  After a manoeuvre the driver's place on its way is not known (`c.ps = null`): the moves count along their own lines, and a place
+  left over from them read as a way moved under the car, which is eased over to it with no physics for a second (a taxi, a bus and
+  a patrol car after every turn, through whatever stood there). `LAW=d` cases 15–16; their water is standing water (put with
+  `Flood.mute`): water put through the engine is drops that run, and a flood that rises round a car is another case.
 - **A walk with a goal goes round the vehicles that stand.** Every vehicle is a row of discs for the crowd (`Nav.crowd`), and a push
   out of them has a part along the body: a walker whose goal is behind a car or beside its far door slid along it for ever. Whoever
   walks to a door or leads somebody asks `Law.past` (`Law.round`: to the corner of the box of the vehicle, then on), and a place to
@@ -293,6 +303,13 @@ General rules that come out of Anton's remarks and measurements. Each names the 
   feet (`Law.unseat` → `Drive.exit`: the vehicle stands, a taxi too, the door opens, they step down beside it) and the handcuffs wait
   for it. At once only where no door opens there (the chair of a lift, a train between stations, a plane, another player's vehicle)
   and under a black moment. `LAW=e` case 18.
+- **A door is a way in only where a walk leads to it.** A vehicle may stand along a fence or a wall (a car that found its lane taken, a
+  stall by a wall). Whoever gets in or out on foot goes by the door of their seat when the place beside it is a floor with a free walk
+  to the opening, else by the door across the row and over the seat (`Drive.via`, asked by every door transit: the officers of
+  `Law.out` and `Law.backTick`, the builders of `79_fix.js`, the residents at their cars; `Drive.board(…, via)` opens that door). The
+  place the arrested player is led to by a back door is such a place too (`Law.stand`). The walk is one for a body with its width
+  (`Drive.walkIn`: three lines a cell apart; one line slips through the gaps of a picket fence). Nobody goes
+  through what stands beside a vehicle. `LAW=d` case 13b: a patrol car along the fence of the lot.
 - **A place many vehicles come to is a kerb of a street, never a point at a door.** The cars of a police station stand at, leave from
   and come back to the nearest point of a street a car takes, in its kerb lane and along it (`Law.station`: `kerb`, `yaw`, `lane`;
   `Law.kerbEnd` gives a way its end there, with room to straighten up after a turn into it). A point nine cells out of the door was
@@ -962,7 +979,9 @@ one geometry of lanes, junctions, stops, doors and wheels to keep right; a secon
 - **A driver leaves its side for one thing only: to go round what stands in its lane for good, and only through a free lane.**
   `Town.round` (`74_town_round.js`) is one decision for every driver of a lane or a route (`stepCar`, `stepRoute`):
   - what stands for good (`Town.stood`): a wall built across the lane, a parked or empty car, one at a stop of its route, one that waits
-    for a passenger. A queue, a red light and a person crossing are waited for;
+    for a passenger, a patrol car whose driver is out or that waits for an arrest to come to it (`Law.stands`). A queue, a red light
+    and a person crossing are waited for. Whoever makes a vehicle stand for its work says so here: a driver that waits behind it for
+    ever shuts the people who walk to its doors in (`LAW=d` case 13b: `stood` before the arrest and after it);
   - which side: the other lane first (the left), the kerb side only when the left has no room for the body (`Town.avFits`: the ground,
     everything built, every standing vehicle, the edge of the asphalt, with a trailer in a line behind);
   - when (`Town.avClear`): the gap rule of a passing manoeuvre on a two-lane road. Nobody may be coming within the way of the move, plus

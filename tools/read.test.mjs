@@ -48,10 +48,16 @@ const bad = [], say = s => bad.push(s);
     '  static make() { return new Box(); }',
     '  #hid() { return 1; }',
     '}',
+    '// the thing goes on',
+    'Object.assign(Thing, {',
+    '  // one more',
+    '  more(a) { return a; },',
+    '});',
   ].join('\n'));
   const eq = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) say(`the map of a made-up file: ${what} is ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); };
   eq('the head', S.head.length, 2);
-  eq('the declarations', S.tops.map(T => [T.kind, T.name, T.line, T.end]), [['const', 'K', 3, 3], ['const', 'Thing', 7, 20], ['function', 'help', 23, 25], ['class', 'Box', 26, 29]]);
+  eq('the declarations', S.tops.map(T => [T.kind, T.name, T.line, T.end]), [['const', 'K', 3, 3], ['const', 'Thing', 7, 20], ['function', 'help', 23, 25], ['class', 'Box', 26, 29], ['part', 'Thing', 31, 34]]);
+  eq('the members of a part in another place', S.tops[4].mem.map(M => [M.name, M.top, M.line, M.end]), [['more', 32, 33, 33]]);
   eq('the comment over a declaration', [S.tops[1].note, S.tops[2].note, S.tops[3].note], ['the thing', 'a helper', '']);
   eq('the members', S.tops[1].mem.map(M => [M.name, M.top, M.line, M.end]), [['n', 8, 8, 8], ['add', 9, 11, 14], ['size', 15, 15, 15], ['walk', 17, 17, 19]]);
   eq('the comment over a member', S.tops[1].mem.map(M => M.note), ['', 'adds one', '', '']);

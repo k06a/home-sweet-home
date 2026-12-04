@@ -219,7 +219,7 @@ Object.assign(Folk, {
     c.x = q[0]; c.y = q[1]; c.z = q[2]; c.yaw = u.yaw;
     const e = st.bt, B = FOLK_BRD, k = !S || e == null ? 1 : e < B ? e / B : st.bd - e < B ? 1 - (st.bd - e) / B : 1;
     if (k < 1) {
-      const [x, z] = Drive.beside(u, 0, 1.4), out = e >= B, b = Drive.board(u, 0, out ? 'out' : 'in', [x, u.y, z], q);
+      const v = Drive.via(u, 0), [x, z] = Drive.beside(u, v, 1.4), out = e >= B, b = Drive.board(u, 0, out ? 'out' : 'in', [x, u.y, z], q, v);
       b.T = B; Drive.through(b, k * B, c); const m = b.m; c.inst.legs = (out ? 1 - m : m) > .5 ? 1 : 0; c.inst.arms = c.inst.legs ? 4 : 0;
     }
   },

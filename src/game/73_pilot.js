@@ -134,8 +134,11 @@ const Pilot = {
     c.lw = W; c.ls = s;   // the way ahead: where the turn signals look (79_lamps.js)
     if (c.pk > 0) c.pk -= dt;
     if (!dt || !this.near(c)) { this.off(c); return null; }
-    // the way was moved under the car (playing together, the owner's version of where it is): the old placing eases it over for a moment
-    if (c.phy && Math.abs(s - c.ps) > 3) { this.off(c); c.pk = 1; return null; }
+    // the way was moved under the car (playing together, the owner's version of where it is): the old placing eases it over for a moment.
+    // (Like with like: a way goes straight on past its ends and the driver's place may be out there, backing off before its start or
+    // rolling out past its end, while whoever keeps the place keeps it within the way. Compared as it was, a patrol car that backed
+    // more than three cells behind the start of its way was taken off its wheels and slid along the way for a second, edge or no edge)
+    if (c.phy && c.ps != null && Math.abs(s - clamp(c.ps, 0, W.L)) > 3 && Math.abs(s - c.ps) > 3) { this.off(c); c.pk = 1; return null; }
     c.phy = 1;
     const rev = o && o.dir ? o.dir < 0 : c.v < -.1 || vt < 0 && c.v < .3, st = this.steer(c, W, s, rev, o && o.ctl);
     let thr = this.pedals(c, vt, o && o.thr || .5);
@@ -192,7 +195,10 @@ const Pilot = {
   // follows W as any way.
   man(c, M, dt) {
     const m = M.moves[M.i], K = Vcls.get(c);
-    if (!m) { if (this.near(c)) { Drive.phys(c, this.pedals(c, 0, .5), 0, dt); Town.place(c, dt); } else this.speed(c, 0, dt); return true; }
+    // (c.ps = null: the place of the driver on a way is not known after a manoeuvre, whose moves count their own. Left at the place on
+    // the last move, Pilot.drive took the way for one moved under the car and eased the car over to it for a second with no physics,
+    // through whatever stood there and into the water: a taxi, a bus and a patrol car after every turn)
+    if (!m) { if (this.near(c)) { Drive.phys(c, this.pedals(c, 0, .5), 0, dt); Town.place(c, dt); } else this.speed(c, 0, dt); c.ps = null; return true; }
     const L = m.R ? m.R.L : m.W.L;
     if (M.s == null) { M.s = m.dir > 0 ? 0 : L; c.ps = M.s; M.hold = M.i ? .45 : .25; }
     const rem = m.dir > 0 ? L - M.s : M.s;
@@ -200,6 +206,9 @@ const Pilot = {
     let vt = M.hold > 0 || rem < .3 ? 0 : m.dir * Math.min(M.v, Math.sqrt(2 * K.brk * .3 * Math.max(0, rem - .2)) + .6);
     // somebody steps into the move: wait for them (the move goes on where it was)
     if (vt && m.R) { const lv = this.life(c, m.R, M.s - Kin.geo(c).ar, m.dir < 0, M.skip, true); if (lv < Math.abs(vt)) vt = m.dir * (lv < .5 ? 0 : lv); }
+    // a move that would roll to the water or over an edge (Pilot.edge: what every driver feels along the way it takes to stop; the plan
+    // of a manoeuvre knows the blocks, not the water): the car stops short, and standing so for a moment the manoeuvre is over where it is
+    if (m.R && dt && this.near(c) && (vt || Math.abs(c.v) > .1) && this.edge(c, Math.abs(c.v) > .1 ? Math.sign(c.v) : m.dir)) { vt = 0; if (Math.abs(c.v) < .3 && (M.wet = (M.wet || 0) + dt) > .6) { M.i = M.moves.length; M.s = null; return false; } } else M.wet = 0;
     if (m.R && dt && this.near(c)) {
       c.phy = 1; const g = Kin.geo(c);
       Drive.phys(c, this.pedals(c, vt, .5), this.track(c, m, M.s), dt); c.jy = 0; Town.place(c, dt);
@@ -255,12 +264,13 @@ const Pilot = {
   // would the car, rolling on (sg: forward 1, back -1) as far as it takes to stop with its wheel as it is, come to the water or an edge
   // (Drive.brink) where it is not at one now: at most eight poses along the way, the end always among them. A car that is at one already
   // (a puddle, a ford, a flooded street, a kerb over the water) rolls on, out of it or along it, but never to where the water stands up
-  // to its seats: nobody drives a car under water (one that is under already is nobody's to hold)
+  // to its seats: nobody drives a car under water. One with a part of its body over such water already (a corner swung over it, a flood
+  // that rose round it) rolls out of it or along it, never to where more of it is in; a car wholly under is nobody's to hold
   edge(c, sg) {
     if (!Drive.wheels(c)) return false;
-    const at = Drive.brink(c, c.x, c.z, c.yaw) ? 1 : 0; if (at && Drive.brink(c, c.x, c.z, c.yaw, 1)) return false;
+    const at = Drive.brink(c, c.x, c.z, c.yaw) ? 1 : 0, in0 = at ? Drive.brink(c, c.x, c.z, c.yaw, 1, 1) : 0;
     const v = Math.abs(c.v), d = sg * (v * .3 + v * v / Vcls.get(c).brk + 1.5), P = this.arc(c, d, null, 2, 8);
-    for (let i = 0; i < P.length; i += 3) if (Drive.brink(c, P[i], P[i + 1], P[i + 2], at)) return true;
+    for (let i = 0; i < P.length; i += 3) if (in0 ? Drive.brink(c, P[i], P[i + 1], P[i + 2], 1, 1) > in0 : Drive.brink(c, P[i], P[i + 1], P[i + 2], at)) return true;
     return false;
   },
   // the poses along the arc the car rolls with its wheel as it is, every cell and a half up to d (signed) on: does hit(x, z, yaw) say yes at any?

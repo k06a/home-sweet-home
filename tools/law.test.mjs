@@ -245,23 +245,27 @@ try {
     window.place = (at, hi) => { run(3); if (W.ride) { L.let = 1; D.exit(true); L.let = 0; } for (const q of L.cars.slice()) L.drop(q); L.reset(w); W.keys = {}; p.fly = false;
       p.x = at[0]; p.z = at[1]; p.y = G.Ground.at(p.x, p.z, hi || 67) ?? G.Ground.road(p.x, p.z) + 1; p.vy = 0; p.yaw = 0; return 1; };
     window.arrestAt = (carAt, T) => { const Tn = w.T, m = w.lot.meta, out = {}; run(1); L.wanted(); L.sta = L.station(p.x, p.z); L.next = 1e9;
-      const c = L.make('car_police', carAt[0], carAt[1], -Math.PI / 2); if (!c) return null; G.Spawn.way(c, 'must'); L.cars.push(c); const u = c.units[0];
+      const c = L.make('car_police', carAt[0], carAt[1], -Math.PI / 2); if (!c) return null; G.Spawn.way(c, 'must');
+      // (the scene of a case is the one it names: when the living street has taken the place of the car, the case waits and sets it up again)
+      if (Math.hypot(c.x - carAt[0], c.z - carAt[1]) > 3) { const i = G.Town.cars.indexOf(c); if (i >= 0) G.Town.cars.splice(i, 1); return { taken: [Math.round(c.x), Math.round(c.z)] }; }
+      L.cars.push(c); const u = c.units[0];
       L.out(c); run(6, () => L.cops.length === 2 && !L.cops.some(o => o.brd)); const o = L.cops[0]; if (!o || L.cops.length !== 2) return { out: L.cops.length };
-      o.x = p.x + Math.sin(p.yaw) * 2.2; o.z = p.z + Math.cos(p.yaw) * 2.2; o.y = p.y; L.arrest(o);
+      o.x = p.x + Math.sin(p.yaw) * 2.2; o.z = p.z + Math.cos(p.yaw) * 2.2; o.y = p.y; out.stood = [G.Town.stood(c)]; L.arrest(o);
       const was = new Set(), x0 = p.x, z0 = p.z, cx0 = c.x, cz0 = c.z; let t = 0, far = 0, cuffT = null;
       Object.assign(out, { d0: Math.round(Math.hypot(c.x - p.x, c.z - p.z)), fade: 0, walked: 0, step: 0, gate: null, off: 0, drove: 0, by: 0, door: [0, 0], moved: 0 });
       const frame = () => { const px = p.x, pz = p.z, kx = c.x, kz = c.z; W.update(1 / 30); t++; if (L.fade) out.fade = 1; const d = Math.hypot(p.x - px, p.z - pz); out.drove += Math.hypot(c.x - kx, c.z - kz);
-        for (const q of L.cops) if (q.brd && !was.has(q)) { was.add(q); const e = D.doorP(u, q.brd.seat); far = Math.max(far, Math.hypot(q.brd.at[0] - e[0], q.brd.at[2] - e[1])); out.by++; }
+        for (const q of L.cops) if (q.brd && !was.has(q)) { was.add(q); const e = D.doorP(u, q.brd.via); far = Math.max(far, Math.hypot(q.brd.at[0] - e[0], q.brd.at[2] - e[1])); out.by++; (out.via = out.via || []).push([q.brd.seat, q.brd.via, D.walkIn(u, q.brd.via, q.brd.at[0], q.brd.at[2])]); }
         if (t % 10 === 0 && Math.abs(c.v) > 1 && G.Town.cars.indexOf(c) >= 0) { const B = G.Roads.snap(Tn, c.x, c.z, 60); out.off = Math.max(out.off, B ? B.d : 99); }
         if (t % 60 === 0) (out.tr = out.tr || []).push([Math.round(c.x), Math.round(c.z), Math.round(c.v), c.lg ? c.lg.k : '-']);
-        if (L.fade && !out.fdbg) { const E = L.esc || {}, r = v => +v.toFixed(1); out.fdbg = { t: r(t / 30), p: [r(p.x), r(p.z)], o: [r(o.x), r(o.z)], blk: E.blk && r(E.blk), lag: E.lag && r(E.lag), sp: E.sx != null && [r(E.sx), r(E.sz)], ld: [G.Town.loaded(c.x, c.z), G.Town.loaded(p.x, p.z), G.Nav.loaded(Math.floor(c.x), Math.floor(c.z))] }; }
+        if (L.fade && !out.fdbg) { const E = L.esc || {}, r = v => +v.toFixed(1); out.fdbg = { t: r(t / 30), p: [r(p.x), r(p.z)], o: [r(o.x), r(o.z)], blk: E.blk && r(E.blk), lag: E.lag && r(E.lag), sp: E.sx != null && [r(E.sx), r(E.sz)], ld: [G.Town.loaded(c.x, c.z), G.Town.loaded(p.x, p.z), G.Nav.loaded(Math.floor(c.x), Math.floor(c.z))], near: G.Town.cars.filter(k => Math.hypot(k.x - o.x, k.z - o.z) < 60).map(k => [k.id || k.kind, r(k.x), r(k.z), r(k.v || 0), k.mode || 0, r(k.yaw)]), bs: E.bs, fp: E.fp && [E.fp.i, E.fp.p.length, !!E.fp.p.shut], tr: E.tr.length }; }
         return [px, pz, d]; };
       // to the door
       for (; t < T * 30 && L.st === 2;) { const [px, pz, d] = frame(); if (L.st !== 2) break; out.walked += d; out.step = Math.max(out.step, d);
-        if (cuffT == null && L.cuff) { cuffT = t / 30; const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw); out.cuff = { t: +cuffT.toFixed(1), behind: (o.x - p.x) * fx + (o.z - p.z) * fz < 0, reach: +Math.hypot(o.x - p.x, o.z - p.z).toFixed(1), stood: +Math.hypot(p.x - x0, p.z - z0).toFixed(1) }; }
+        if (d > .9 && !out.jump) { const r = v => +v.toFixed(1); out.jump = { t: r(t / 30), from: [r(px), r(pz)], to: [r(p.x), r(p.z)], o: [r(o.x), r(o.z)], pull: W.pull && W.pull.map(r), gr: !!p.ground, near: G.Town.cars.filter(k => Math.hypot(k.x - p.x, k.z - p.z) < 30).map(k => [k.id || k.kind, r(k.x), r(k.z), r(k.v || 0), k.mode || 0, r(k.lo || 0)]) }; }
+        if (cuffT == null && L.cuff) { cuffT = t / 30; const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw); out.cuff = { t: +cuffT.toFixed(1), behind: (o.x - p.x) * fx + (o.z - p.z) * fz < 0, reach: +Math.hypot(o.x - p.x, o.z - p.z).toFixed(1), stood: +Math.hypot(p.x - x0, p.z - z0).toFixed(1), who: G.Nav.bodies.slice(0, G.Nav.bn).map(e => e.o).filter(q => q && q !== o && q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 6).map(q => [+(q.x - p.x).toFixed(1), +(q.z - p.z).toFixed(1), q.cop ? 'cop' : q.it ? q.it.id : q.fam ? 'kin' : '?']) }; }
         if (px > -2 && px < Tn.lx + 2) { if (pz > 0 !== p.z > 0) out.gate = Math.max(out.gate || 0, Math.abs(p.x - m.spawn.x)); if (m.back != null && pz > Tn.lz !== p.z > Tn.lz) out.gate = Math.max(out.gate || 0, Math.abs(p.x - m.back - 2)); } }
       out.st = L.st; out.t = +(t / 30).toFixed(1); if (L.st !== 3) { const E = L.esc || {}, r = v => +v.toFixed(1); out.dbg = { p: [r(p.x), r(p.y), r(p.z)], o: [r(o.x), r(o.y), r(o.z)], c: [r(c.x), r(c.z), r(c.v)], k: E.k, rdy: E.rdy, bs: E.bs, sp: E.sx != null && [r(E.sx), r(E.sz)], blk: E.blk && r(E.blk), lag: E.lag && r(E.lag), fp: E.fp && [E.fp.i, E.fp.p.length, !!E.fp.p.part], crew: u.crew.filter(q => q.cop).length, lg: c.lg && [c.lg.k, !!c.lg.done, !!c.lg.l], ld: [G.Town.loaded(c.x, c.z), G.Town.loaded(p.x, p.z), G.Nav.loaded(Math.floor(c.x), Math.floor(c.z))] }; return out; }
-      { const e = D.doorP(u, L.bs); out.reach = +Math.hypot(p.x - e[0], p.z - e[1]).toFixed(1); out.seat = L.bs; out.need = +Math.hypot(e[0] - x0, e[1] - z0).toFixed(0); }
+      { const e = D.doorP(u, L.bs), h = D.beside(u, L.bs, .5); out.reach = +Math.hypot(p.x - e[0], p.z - e[1]).toFixed(1); out.seat = L.bs; out.open = [0, 1, -1].every(k => G.Nav.pass(p.x + Math.sin(u.yaw) * k, p.z + Math.cos(u.yaw) * k, Math.floor(u.y + .01), h[0] + Math.sin(u.yaw) * k, h[1] + Math.cos(u.yaw) * k, { up: 1, dn: 2, hh: 8 }) >= 0); out.fence = [-2, -1, 0, 1, 2].map(z => { let n = 0; for (let y = Math.floor(u.y); y < Math.floor(u.y) + 8; y++) if (w.solid(Math.floor(p.x), y, z)) n++; return n; }); out.cz = +c.z.toFixed(1); out.need = +Math.hypot(e[0] - x0, e[1] - z0).toFixed(0); }
       out.at = { k: c.lg && c.lg.k, v: +c.v.toFixed(1), near: +Math.hypot(c.x - p.x, c.z - p.z).toFixed(0) }; const sx = c.x, sz = c.z, t3 = t;
       // the officers to their doors, the car stands
       for (; t < t3 + 45 * 30 && u.crew.filter(q => q.cop).length < 2;) { frame(); const dr = u.inst.dr || []; out.door[0] = Math.max(out.door[0], dr[0] || 0); out.door[1] = Math.max(out.door[1], dr[1] || 0); out.moved = Math.max(out.moved, Math.hypot(c.x - sx, c.z - sz)); }
@@ -269,23 +273,28 @@ try {
       // the ride: inside the car
       let ins = 0, n = 0, lo = 9, hi = -9; for (let i = 0; i < 120; i++) { W.update(1 / 30); if (W.ride !== u) continue; const [a, b] = D.local(u, p.x, p.z); n++; if (Math.abs(a) < u.len / 2 && Math.abs(b) < u.wid / 2) ins++; lo = Math.min(lo, p.y - u.y); hi = Math.max(hi, p.y - u.y); }
       out.ride = { n, ins, seat: W.seat, y: [+lo.toFixed(1), +hi.toFixed(1)], top: +(u.veh.h || 0) };
-      out.after = { crew: u.crew.filter(q => q.cop).length, seats: u.crew.filter(q => q.cop).map(q => q.seat).sort().join(), k: c.lg && c.lg.k, v: +c.v.toFixed(1), st: L.st };
+      out.stood.push(L.stands(c) || !u.occ[0]); out.after = { y: [+c.y.toFixed(1), +p.y.toFixed(1), +u.y.toFixed(1)], in: G.Town.cars.indexOf(c) >= 0, dep: !!L.dep, crew: u.crew.filter(q => q.cop).length, seats: u.crew.filter(q => q.cop).map(q => q.seat).sort().join(), k: c.lg && c.lg.k, v: +c.v.toFixed(1), st: L.st };
       return out; };
     // water over the street round the car of the ride: \`deep\` cells of it from a0 to a1 cells ahead of the car, the whole width of the street
-    // and more, but for a box round the car (hole: half length, half width)
+    // and more, but for a box round the car (hole: half length, half width). Standing water, as the world makes it: the water engine is
+    // mute while it is put and taken away (Flood.mute, as for an undo). Put through it, a block of water with open sides is drops that
+    // run (Flood.hang), into the box round the car first: a flood that rises round a standing car is case 16, not this scene
     window.wet = []; window.flood = (a0, a1, deep, hole) => { const c = L.car, u = c.units[0], g = Math.floor(c.y + .01); let id = 0; for (let i = 1; i < 256 && !id; i++) if (w.transp[i] === 2) id = i;
-      for (let a = a0; a <= a1; a += .5) for (let b = -46; b <= 46; b += .5) { if (hole && Math.abs(a) < hole[0] && Math.abs(b) < hole[1]) continue; const [x, z] = D.world(u, a, b), X = Math.floor(x), Z = Math.floor(z); for (let y = g; y < g + deep; y++) if (!w.get(X, y, Z)) { w.set(X, y, Z, id); wet.push([X, y, Z]); } } return wet.length; };
-    window.dry = () => { for (const [x, y, z] of wet) w.set(x, y, z, 0); wet.length = 0; return 1; };
+      G.Flood.mute++; try { for (let a = a0; a <= a1; a += .5) for (let b = -46; b <= 46; b += .5) { if (hole && Math.abs(a) < hole[0] && Math.abs(b) < hole[1]) continue; const [x, z] = D.world(u, a, b), X = Math.floor(x), Z = Math.floor(z); for (let y = g; y < g + deep; y++) if (!w.get(X, y, Z)) { w.set(X, y, Z, id); wet.push([X, y, Z]); } } } finally { G.Flood.mute--; } return wet.length; };
+    window.dry = () => { G.Flood.mute++; try { for (const [x, y, z] of wet) if (w.transp[w.get(x, y, z)] === 2) w.set(x, y, z, 0); } finally { G.Flood.mute--; } wet.length = 0; return 1; };
+    // how deep the water stands at (x, z) over the ground the car is on, and how many of the cells put are still water
+    window.depth = (x, z, y) => { let n = 0; for (let k = -2; k < 9; k++) if (w.transp[w.get(Math.floor(x), Math.floor(y) + k, Math.floor(z))] === 2) n++; return n; };
     // (flips: in and out of the car during the ride itself; the black moment that ends it takes them out once more)
     window.watch = (s, end) => { const c = L.car, u = c.units[0], out = { flips: 0, sunk: 0, st: [L.st], v0: +c.v.toFixed(1) }; let last = W.ride === u, t = 0;
-      for (; t < s * 30; t++) { W.update(1 / 30); const r = W.ride === u; if (r !== last) { if (L.st === 3 && !L.fade) out.flips++; last = r; } if (G.Town.cars.indexOf(c) >= 0 && D.sunk(u)) out.sunk++; if (out.st[out.st.length - 1] !== L.st) out.st.push(L.st); if (t % 90 === 0) (out.tr = out.tr || []).push([Math.round(c.x), Math.round(c.z), Math.round(c.v), c.lg ? Math.round(c.lg.s) : -1]); if (L.st === end) break; }
-      out.t = +(t / 30).toFixed(1); out.v = +c.v.toFixed(1); out.ride = W.ride === u; return out; };
+      for (; t < s * 30; t++) { W.update(1 / 30); const r = W.ride === u; if (r !== last) { if (L.st === 3 && !L.fade) out.flips++; last = r; } if (G.Town.cars.indexOf(c) >= 0 && D.sunk(u)) out.sunk++; { const A = L.stl; out.stl = Math.max(out.stl || 0, A ? +A[2].toFixed(1) : 0); if (L.fade) out.fadeN = (out.fadeN || 0) + 1; if (L.dep) out.depN = (out.depN || 0) + 1; if (c.lg && c.lg.done) out.doneN = (out.doneN || 0) + 1; if (!A) out.noA = (out.noA || 0) + 1; } if (out.st[out.st.length - 1] !== L.st) out.st.push(L.st); if (t % 15 === 0) (out.tr = out.tr || []).push([+(t / 30).toFixed(1), Math.round(c.x), Math.round(c.z), +c.v.toFixed(1), c.lg ? Math.round(c.lg.s) : -1, (c.tm ? 'M' + c.tm.i + (c.tm.moves[c.tm.i] ? (c.tm.moves[c.tm.i].dir > 0 ? '+' : '-') : '') : c.tj ? 'J' : c.bk > 0 ? 'B' : '-') + (D.brink(c, c.x, c.z, c.yaw, 1) ? 'DEEP' : '') + (G.Pilot.edge(c, 1) ? 'f' : '') + (G.Pilot.edge(c, -1) ? 'b' : ''), +c.yaw.toFixed(2), +c.y.toFixed(1), c.phy ? 1 : 0, depth(c.x, c.z, c.y), D.brink(c, c.x, c.z, c.yaw, 1, 1)]); if (L.st === end) break; }
+      out.t = +(t / 30).toFixed(1); out.v = +c.v.toFixed(1); out.ride = W.ride === u; out.E = [...G.Guard.errs.values()].map(e => e.sys + ': ' + e.msg + ' ×' + e.n).slice(0, 4); out.lg = c.lg ? [c.lg.k, +(c.lg.l ? c.lg.l.L : -1).toFixed(0), c.stN || 0] : null; return out; };
     return 1; })()`);
   const gate = await ev('G.Law.gate()'), lot = await ev('[G.Walk.w.T.lx, G.Walk.w.T.lz]');
-  const arrest = async (at, car, T, hi) => { await ev(`place(${JSON.stringify(at)}, ${hi || 0})`); await until('G.Town.loaded(G.Walk.p.x, G.Walk.p.z) && G.Town.ready()', 'the land at home'); await sleep(1500);
+  const arrest = async (at, car, T, hi) => { for (let k = 0; ; k++) { await ev(`place(${JSON.stringify(at)}, ${hi || 0})`); await until('G.Town.loaded(G.Walk.p.x, G.Walk.p.z) && G.Town.ready()', 'the land at home'); await sleep(1500);
     { const q = `(() => { const p = G.Walk.p, bad = []; for (let x = Math.max(p.x - 112, Math.min(p.x, ${car[0]}) - 48); x <= Math.min(p.x + 112, Math.max(p.x, ${car[0]}) + 48); x += 16) for (let z = -64; z <= ${lot[1]} + 32; z += 16) if (!G.Town.loaded(x, z)) bad.push([x >> 4, z >> 4]); return bad; })()`, b0 = await ev(q); if (b0.length) console.log('  (land not made yet: ' + J(b0.slice(0, 12)) + ')'); await until(q + '.length === 0', 'the land of the scene'); }
-    return ev(`arrestAt(${JSON.stringify(car)}, ${T})`); };
-  const J = JSON.stringify;
+    const r = await ev(`arrestAt(${JSON.stringify(car)}, ${T})`); if (!r || !r.taken || k >= 5) return r;
+    console.log('  (the place of the car is taken, it would stand at ' + J(r.taken) + ': once more in a while)'); await ev('run(5)'); } };
+  const J = JSON.stringify, want = n => !process.env.ONLY || process.env.ONLY.split(',').includes(n);   // ONLY=13,13b: these cases of the part alone
   // what every arrest on foot must show
   const walked = (r, what) => {
     assert(r && r.st === 3, what + ': the arrest ends in the car: ' + J(r) + ' ' + J(errs.slice(0, 2)));
@@ -293,39 +302,57 @@ try {
     assert(!r.fade, what + ': no black moment on the way: ' + J(r));
     assert(r.reach < 4.5, what + ': the player is at the door of the seat when they get in (walked there, not drawn in from afar): ' + J(r));
     assert(r.walked > r.need - r.reach - 2 && r.step < 1, what + ': and they went the way on their own feet, step by step: ' + J(r));
-    assert(r.seat >= 2 && r.ride.n > 60 && r.ride.ins === r.ride.n && r.ride.seat >= 2, what + ': on the way the player is on a back seat inside the body of the car: ' + J(r));
+    assert(r.seat >= 2 && r.ride.n > 60 && r.ride.ins === r.ride.n && r.ride.seat >= 2, what + ': on the way the player is on a back seat inside the body of the car: ' + J(r) + ' ' + J(errs.slice(0, 2)));
     assert(r.by >= 1 && r.far < 2.5, what + ': each officer gets in from beside the door of their seat (Drive.board): ' + J(r));
+    assert(r.open, what + ': the place by the door has a free walk to it (no fence or wall between them): ' + J(r));
+    assert(r.stood && r.stood[0] === true && r.stood[1] === false, what + ': for the traffic the car stands for good while its crew is out (Town.stood: they go round it), and no longer on its way: ' + J(r));
+    assert((r.via || []).every(v => v[2]), what + ': so has the place each officer gets in from (Drive.via: the door across the row where their own is shut in): ' + J(r));
     assert(r.moved < .5 && r.wait < 31, what + ': the car stands until its crew is in, and not for ever: ' + J(r));
     assert(r.after.crew === 2 && r.after.seats === '0,1' && r.after.st === 3 && (r.after.k === 'go' || r.after.k === 'home') && r.left > 6, what + ': then it leaves with both officers in the front seats: ' + J(r));
   };
+  // 13b (first: on a street nobody has held up yet). The car stands off its lane, along the fence of the lot (a car that found its place
+  // taken stands there). A door is a way in only where a walk leads to it: nobody gets in across the fence. On foot the lot is left by
+  // its gate and the door is one on the street side; both officers get in by the free front door, one of them across the seat. On a
+  // street full of traffic a car may pull up alongside and shut the walk in: then the black moment of an escort that gets nowhere ends
+  // it (LAW.stuck), and that puts them at a door with a free walk to it too
+  if (want('13b')) {
+    const r = await arrest([gate[0] + 14, 12], [gate[0] + 34, -6], 90), far = r && r.fade;
+    assert(r && r.st === 3 && r.cuff && r.cuff.behind && r.cz > -9, 'a car by the fence of the lot: the arrest ends in the car: ' + J(r));
+    assert(r.open === true && (r.via || []).every(v => v[2]), 'a car by the fence of the lot: the player and the officers get in by doors with a free walk to them, never across the fence: ' + J(r));
+    assert(r.seat >= 2 && r.ride.n > 60 && r.ride.ins === r.ride.n && r.after.crew === 2 && r.left > 6, 'a car by the fence of the lot: the ride, inside the car, with its crew: ' + J(r));
+    if (!far) { walked(r, 'car by the fence');
+      assert(r.gate != null && r.gate < 4.5, 'a car by the fence of the lot: on foot the lot is left by its gate: ' + J(r));
+      assert(r.by === 2 && r.via.some(v => v[0] !== v[1]) && r.wait < 25, 'both officers get in on the free side of the car, one of them across the seat, and nobody comes on board unseen: ' + J(r)); }
+    console.log(`arrest with the car along the fence (z ${r.cz}): ` + (far ? `the street was shut by traffic, a black moment after ${r.fdbg ? r.fdbg.t : '?'} s, then in by seat ${r.seat} with a free walk to its door` : `out by the gate, ${r.walked.toFixed(0)} cells on foot, in by seat ${r.seat} with a free walk to its door, the driver across the seat`));
+  }
   // 11. on the own lawn behind the fence, the car on the street 40 cells away: out by the gate of the lot
-  {
+  if (want('11')) {
     const r = await arrest([gate[0] + 14, 12], [gate[0] + 34, gate[1]], 60); walked(r, 'lawn');
     assert(r.gate != null && r.gate < 4.5, 'the lot is left by its gate, never over the fence: ' + J(r));
     assert(r.door[0] > .95 || r.door[1] > .95, 'a door of the front seats opens for the officer who gets in: ' + J(r));
     console.log(`arrest on the lawn: cuffs after ${r.cuff.t} s from behind, ${r.walked.toFixed(0)} cells on foot through the gate (${r.gate.toFixed(1)} from its middle), in at ${r.reach} from the door after ${r.t} s`);
   }
   // 12. the car is far along the street: it comes along the road to them and waits, they walk the last steps
-  {
+  if (want('12')) {
     const r = await arrest([gate[0] + 6, -6], [gate[0] + 400, gate[1]], 90); walked(r, 'far car');
     assert(r.d0 > 300 && r.drove > 250 && r.off < 16, 'the car of the arrest drove to them, along the road: ' + J(r));
     console.log(`arrest with the car ${r.d0} cells away: it drove ${r.drove.toFixed(0)} cells (off the road line ${r.off.toFixed(1)} at most), in after ${r.t} s`);
   }
   // 13. in the back yard: round the house and out by a gate
-  {
+  if (want('13')) {
     const r = await arrest([lot[0] / 2 + 8, lot[1] - 14], [gate[0] + 34, gate[1]], 120); walked(r, 'back yard');
     assert(r.gate != null && r.gate < 4.5 && r.walked > 100, 'out of the yard by a gate of the lot: ' + J(r));
     console.log(`arrest in the back yard: ${r.walked.toFixed(0)} cells on foot, out by a gate, in after ${r.t} s`);
   }
   // 14. where no walk leads to the car (set down on the roof terrace): nothing lasts for ever, a black moment and they are at the door
-  {
+  if (want('14')) {
     const r = await arrest([8, 95], [gate[0] + 34, gate[1]], 60, 90);
     assert(r && r.st === 3 && r.fade && r.t < 40 && r.ride.ins === r.ride.n && r.ride.n > 60, 'no way on foot: a black moment, then the ride, inside the car: ' + J(r));
     console.log(`arrest with no way on foot: the black moment after ${r.t} s`);
   }
   // 14b. the walk round a vehicle that stands (Law.round): from any side to a door on any side, a walker who steps towards the point it
   // gives gets to the door, never through the ring Nav.crowd keeps walkers out of, and not by much more than the way round is long
-  {
+  if (want('14b')) {
     const r = await ev(`(() => { const L = G.Law, D = G.Drive, bad = []; let n = 0, worst = 0;
       for (const yaw of [0, .7, -1.57, 2.4]) { const u = { x: 300, z: -200, yaw, len: 22, wid: 11.5 }, [B, A] = L.box(u);
         for (const [ga, gb] of [[1.2, 7.15], [1.2, -7.15], [-2.6, 7.15], [-2.6, -7.15]]) for (const [sa, sb] of [[-5, 8.9], [-5, -8.9], [20, 3], [-20, -2], [14.5, 8.8], [14.5, -8.8], [-14.5, 8.8], [0, 30], [3, -9]]) {
@@ -340,16 +367,28 @@ try {
   // 15. deep water all round the ride, the car itself in a puddle: no driver rolls on to where the water is up to the seats (Pilot.edge:
   // a car with its wheels in the water already still keeps out of the deep), the player stays inside, and a ride that does not get on
   // is cut after LAW.stall: the cell
-  {
+  if (want('15')) {
     const r = await arrest([gate[0] + 6, -6], [gate[0] + 34, gate[1]], 60); assert(r && r.st === 3 && r.left > 6, 'a ride to flood: ' + J(r));
-    const f = await ev(`(() => { const L = G.Law, c = L.car, D = G.Drive, v = Math.abs(c.v), ds = Math.ceil(v * .5 + v * v / 50 + 16), n = flood(-ds, ds, 1) + flood(-110, 110, 7, [ds, 10]); const b = [D.brink(c, c.x, c.z, c.yaw), D.brink(c, c.x, c.z, c.yaw, 1)]; return Object.assign(watch(45, 4), { n, b }); })()`);
+    // 15a. a car before the start of its way (it backed off what stood in its way with a way round that starts where it was, Law.detour
+    // and c.bk; a way that starts a little ahead of it): the way goes straight on past its ends and the driver's place is out there,
+    // while the ride keeps its own place within the way. The car is on its wheels all the same. (It was taken for one whose way was
+    // moved under it and slid along the way for a second with no physics: in this very scene, one run in four, into the deep water
+    // with the player inside.) Here: a straight way that starts seven cells ahead of the car, for a second and a half
+    const k = await ev(`(() => { const L = G.Law, W = G.Walk, c = L.car, N = G.Navi, g = c.lg, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), x0 = c.x, z0 = c.z; c.tm = null; c.tj = null;
+      c.gen = (c.gen || 0) + 1; c.lg = Object.assign({}, g, { l: N.line([[x0 + fx * 7, z0 + fz * 7], [x0 + fx * 60, z0 + fz * 60]]), s: 0, done: 0, tq: 0 });
+      const out = { phy: 1, pk: 0, ps: 0, s: [] }; for (let i = 0; i < 45; i++) { W.update(1 / 30); if (!c.phy) out.phy = 0; out.pk = Math.max(out.pk, c.pk || 0); if (c.ps != null) out.ps = Math.min(out.ps, c.ps); if (i % 11 === 0) out.s.push(+c.lg.s.toFixed(1), c.ps == null ? null : +c.ps.toFixed(1)); }
+      out.ps = +out.ps.toFixed(1); out.tm = !!(c.tm || c.tj); out.st = L.st; c.gen++; c.lg = g; c.plw = null; c.tm = null; c.tj = null; return out; })()`);
+    assert(k && k.ps < -3.2 && !k.tm, 'the car of the ride is more than three cells before the start of its way: ' + J(k));
+    assert(k.phy === 1 && !(k.pk > 0) && k.st === 3, 'a car before the start of its way stays on its wheels (not one whose way was moved under it): ' + J(k));
+    console.log(`before the start of its way (${k.ps} cells along it): on its wheels all the time`);
+    const f = await ev(`(() => { const L = G.Law, c = L.car, D = G.Drive, v = Math.abs(c.v), ds = Math.ceil(v * .5 + v * v / 50 + 16), n = flood(-ds, ds, 1) + flood(-110, 110, 7, [ds, 10]); const b = [D.brink(c, c.x, c.z, c.yaw), D.brink(c, c.x, c.z, c.yaw, 1)]; return Object.assign(watch(60, 4), { n, b }); })()`);
     assert(f.b[0] && !f.b[1], 'the car stands in the puddle, not in the deep: ' + J(f));
     assert(f.sunk === 0 && f.flips === 0, 'the driver does not roll on into the water up to the seats, and the player stays inside: ' + J(f));
-    assert(f.st.join() === '3,4' && f.t < 45, 'a ride that does not get on is cut: the black moment and the cell: ' + J(f));
+    assert(f.st.join() === '3,4' && f.t < 55, 'a ride that does not get on is cut (LAW.stall: 40 s with no place left behind, and a moment): the black moment and the cell: ' + J(f));
     await ev('dry()'); console.log(`deep water ahead of the ride: the car stopped in the puddle, the ride was cut after ${f.t} s`);
   }
   // 16. the car of the ride goes under water: Drive puts the player out (once), Law does not put them back in, the ride is cut at once
-  {
+  if (want('16')) {
     const r = await arrest([gate[0] + 6, -6], [gate[0] + 34, gate[1]], 60); assert(r && r.st === 3 && r.left > 6, 'a ride to sink: ' + J(r));
     const f = await ev(`(() => { const n = flood(-30, 30, 7); return Object.assign(watch(12, 4), { n }); })()`);
     assert(f.flips <= 1 && !f.ride && f.st.join() === '3,4' && f.t < 6, 'out of the sunk car once, never put back above it, and the cell: ' + J(f));

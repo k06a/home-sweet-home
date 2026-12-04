@@ -35,10 +35,13 @@ const ROUND = {
   wall: [5, 8, 11, 14, 18],   // a wall has no known width: how far over is tried, the other lane first
 };
 // does car k stand for good (not in a queue, not for a light or for somebody crossing): parked, left by its people, the player's own standing
-// there, at a stop of its route, waiting for a passenger, on a hook
+// there, at a stop of its route, waiting for a passenger, on a hook. Left by its people is also a patrol car whose driver is out on foot
+// (a hunt), and one that waits for an arrest (Law.stands): the traffic goes round it as round a parked car and does not queue behind it
+// until it leaves
 Town.stood = function (k) {
   if (Math.abs(k.v || 0) > .5) return false;
   if (k.mode === 'park' || k.mode === 'tow' || k.mode === 'hook' || k.empty || k.still) return true;
+  if (k.mode === 'cop') { const u = k.units && k.units[0]; if (u && u.occ && !u.occ[0] || Law.stands(k)) return true; }
   if (k.mode === 'you') return true;   // (the player's, standing in the lane: nobody waits for it for ever)
   if (k.route && k.route.at) return true;
   if (k.mode === 'taxi') return Taxi.st === 2;   // (waiting for its passenger)

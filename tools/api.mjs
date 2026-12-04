@@ -24,6 +24,8 @@ const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 // that open a method, a getter or a named value (the layout every file of the game keeps). The end of a thing is the line before the
 // next thing of the same depth closes it: the last line that is not empty and not a comment of the next one.
 const TOP = /^(?:export\s+)?(?:async\s+)?(const|let|var|class|function\*?)\s+([A-Za-z_$][\w$]*)/;
+// A module may go on in another file: `Object.assign(Name, {` (or Name.prototype) at column 0 is a part of Name, with members of its own
+const PART = /^Object\.assign\(([A-Za-z_$][\w$]*)(?:\.prototype)?, \{/;
 const MEM = /^ {2}(?:static\s+)?(?:async\s+)?(?:get\s+|set\s+)?\*?(#?[A-Za-z_$][\w$]*)\s*(\(|:|=)/;
 const WORD = new Set(['if', 'for', 'while', 'switch', 'return', 'else', 'do', 'try', 'catch', 'const', 'let', 'var', 'function', 'case', 'default', 'throw', 'new', 'typeof', 'await', 'yield']);
 
@@ -32,8 +34,9 @@ export function scan(text) {
   let h = 0; while (h < L.length && L[h].startsWith('//')) h++;
   const tops = [];
   for (let i = h; i < L.length; i++) {
-    const m = TOP.exec(L[i]);
+    const m = TOP.exec(L[i]), q = !m && PART.exec(L[i]);
     if (m) tops.push({ kind: m[1], name: m[2], line: i + 1, mem: [] });
+    else if (q) tops.push({ kind: 'part', name: q[1], line: i + 1, mem: [] });
   }
   // the comment lines right over line i (1-based) belong to it: the thing before ends over them
   const over = i => { let j = i; while (j > 1 && /^\s*\/\//.test(L[j - 2])) j--; return j; };       // the first line of the comment over line i (i when none)
@@ -132,15 +135,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     const [name, mem] = a.split('.'), hits = find(name);
     if (!hits.length) { console.log(`nothing at the top of a file of src/game is called ${name}`); process.exit(1); }
+    const any = mem && hits.some(({ T }) => T.mem.some(M => M.name === mem));
     for (const { f, T } of hits) {
       if (mem) {
         const ms = T.mem.filter(M => M.name === mem);
-        if (!ms.length) console.log(`${f}: ${name} has no member ${mem} (it has: ${cut(T.mem.map(M => M.name).join(' '), 300)})`);
+        if (!ms.length && !any) console.log(`${f}: ${name} has no member ${mem} (it has: ${cut(T.mem.map(M => M.name).join(' '), 300)})`);
         for (const M of ms) console.log(`src/game/${f}:${M.line}-${M.end}\n${text(f, M.top, M.end)}`);
         continue;
       }
       const F = file(f), u = users(name, f);
-      console.log(`src/game/${f}:${T.line}-${T.end}  ${T.kind} ${name}  (${kb(Buffer.byteLength(F.L.slice(T.line - 1, T.end).join('\n')))} of ${kb(Buffer.byteLength(F.L.join('\n')))})`);
+      console.log(`src/game/${f}:${T.line}-${T.end}  ${T.kind === 'part' ? 'a part of' : T.kind} ${name}  (${kb(Buffer.byteLength(F.L.slice(T.line - 1, T.end).join('\n')))} of ${kb(Buffer.byteLength(F.L.join('\n')))})`);
       for (const l of F.head.slice(0, 6)) console.log(cut(l, 240));
       if (F.head.length > 6) console.log(`// … ${F.head.length - 6} more lines of the head`);
       if (T.note) console.log(`// ${cut(T.note, 240)}`);
