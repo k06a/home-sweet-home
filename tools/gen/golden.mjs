@@ -187,6 +187,9 @@ export const WORLDS = [
   // GENV gw 116 (a bridge keeps the clear way of every other road, 35_span.js SP_WAY_GW): a world whose home road and a track part on
   // a bridge over a lake
   { seed: 1532667026, type: 'any', site: ['forest'], biome: 'meadow', gh: 11, gl: 11, gw: 116 },
+  // GENV gw 117 (a lot that will hold a venue is as deep as a house over a shop wants, 36_arch.js SHOPLOT_GW; a door takes a side whose
+  // step is free, 34_settle.js DOORTREE_GW; a storey only with a room to live in, 49_dwell.js OWNROOM_GW): a town world
+  { seed: 20261206, type: 'cottage', site: ['town'], biome: 'meadow', gh: 11, gl: 11, gw: 117 },
 ];
 export function layers(W, spec) {
   const out = {}, h = house(W, spec);
