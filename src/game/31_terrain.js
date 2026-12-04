@@ -11,6 +11,7 @@ const SPRING_GW = 93;   // springs on the slopes with brooks of their own (Terr.
 const BROOK_GW = 82;   // since BROOK_GW the stream of a waterfall ends in its pond before the earthwork of a way (Terr.stream)
 const WL_EVEN_GW = 82;   // since WL_EVEN_GW the water level has no jump where the basin under the cliff ends (Terr.nat)
 const OUT_GW = 86;   // since OUT_GW a lake of the top that the rim of the basin holds has an outlet (Terr.outlet), and a pad never lowers land under the water of its place
+const SEAWAY_GW = 107;   // since SEAWAY_GW the ways let the ships of the sea lanes through (38_seaway.js): a harbour and its lanes come from the land without ways, a way over a lane is a high bridge or a bascule span
 const OUT_G = 160;   // one outlet of the water of the top at most per OUT_G cells of the line where the rise of the basin begins (Terr.outlet)
 const OUT_CUT = 5;   // the deepest notch an outlet cuts through the bank that holds its lake (cells over the water)
 const OUT_DROP = 8;   // an outlet runs down that many cells at least
@@ -43,7 +44,8 @@ const dRect = (x, z, x0, z0, x1, z1) => Math.hypot(Math.max(x0 - x, 0, x - x1), 
 // The road from the home street to town (Terr.mkLink) and the avenue it becomes (Settle.plan, P.ave) have lanes of 4 m too: the link 40 cells
 // between its edge lines, the avenue lane centres 10 cells off the middle. The link climbs evenly to a town that stands high or near: the flats
 // at its two ends are 3 steps and the grade grows to what the height asks, instead of a wall where the slope ran out.
-// The roads of a snowy land lie under a cell of snow (a snowplough clears it, 79_till.js). The island bridge deck spans the whole width of the
+// The roads of a snowy land lie under a cell of snow, on the land and on the deck of a bridge alike (35_span.js DKSNOW_GW; a snowplough
+// clears it, 79_till.js). The island bridge deck spans the whole width of the
 // street, a level street lies exactly at LG.
 // worlds since CLEAR_GW grow no tree, bush or fallen trunk on a road or a footpath: the generators leave the corridor out (Terr.clear),
 // so the far tiles (which do not cut what the near land cuts, Land._kp) show the same road as the land up close (Anton: a trunk in the middle
@@ -682,13 +684,14 @@ class Terr {
     this.falls.set(key, w); return w;
   }
   springAt(x, z) {
-    if (this.q || this.gw < SPRING_GW) return null;
+    if (this.q || this._nr || this.gw < SPRING_GW) return null;   // (_nr: the ground of a harbour, as in fallAt below)
     const w = this.spring(Math.floor(x / 900), Math.floor(z / 900)); if (!w) return null;
     const S = this.stream(w); if (!(S.n >= 12)) return null;   // a spring whose water has nowhere to run does not come out
     return Math.hypot(x - w.x, z - w.z) < 9 || S.n && x >= S.x0 - 9 && x <= S.x1 + 9 && z >= S.z0 - 9 && z <= S.z1 + 9 ? w : null;
   }
   // the waterfall whose ledge, plunge pool or stream may reach a point (the stream is only laid at full detail)
   fallAt(x, z) {
+    if (this._nr) return null;   // the ground a harbour is worked out from (Port.h) has no ways and none of the waters that wait on the ways
     const h = this.home, gx = Math.floor(x / 900), gz = Math.floor(z / 900);
     for (let i = 0; i < 2; i++) {
       const w = i ? this.fall(gx, gz, false) : h; if (!w) continue;
@@ -737,7 +740,7 @@ class Terr {
   linkH(z) { const k = this.link, t = clamp((k.z0 - z) / 8, 0, k.n - 1e-6), i = Math.floor(t); return lerp(k.pr[i], k.pr[i + 1], t - i); }
   at(x, z) {
     if (this.link === undefined) this.mkLink();
-    const rn = Roads.on && this.q <= 64 ? Roads.near(this, x, z) : undefined;   // the road network (35_roads.js); looked up first as well
+    const rn = Roads.on && this.q <= 64 && !this._nr ? Roads.near(this, x, z) : undefined;   // the road network (35_roads.js); looked up first as well
     const ap = this.q <= 400 ? Air.at(this, x, z) : null;   // an airport (38_air.js); looked up first as well
     const pt = this.q <= 400 ? Port.at(this, x, z) : null;   // a sea port (38_port.js); looked up first as well
     const wf = this.fallAt(x, z);   // looked up first: finding a waterfall for the first time samples other points
@@ -746,12 +749,12 @@ class Terr {
     // the flags of the point are cleared after every lookup above: finding a port, an airport, a waterfall or an outlet for the first time
     // asks the world at other points, and what those leave in the flags is theirs (cleared before the lookups, the first ask of a point
     // off every way came back with the road class of the last point a search for a sea port had sampled; tools/gen/determinism.mjs)
-    this.rd = 0; this.rdb = 0; this.dk = null; this.rdg = 0; this.rrl = 99; this.rtn = 0; this.tn = 0;
+    this.rd = 0; this.rdb = 0; this.dk = null; this.rdg = 0; this.rrl = 99; this.rtn = 0; this.tn = 0; this.tnc = 0;
     let h = this.nat(x, z), wl = this.wl; const hn = h;
     const fl = this.flatAt(x, z); this.flat = fl; this.pool = 0; this.run = 0; this.rk = this.crk;   // run: the water of this point runs (Terr.bed): its level steps down along the stream
     if (fl > 0) { h = fl > .999 ? LG : h + (LG - h) * fl;   // level means level: the street (Land: flat > .999) lies at LG, not a cell lower where deep water is under the ramp
       if (fl > .97 && !(this.beach && z > 2)) this.sand = 0; if (fl > .5) { this.lf = 0; this.lq = 0; this.cl = 0; } }
-    else if (this.q <= 400 && Settle.pad(this, x, z, h)) { h = this.h; if (this.flat) { this.lf = 0; this.lq = 0; this.cl = 0; } }   // a levelled town or village
+    else if (this.q <= 400 && !this._nr && Settle.pad(this, x, z, h)) { h = this.h; if (this.flat) { this.lf = 0; this.lq = 0; this.cl = 0; } }   // a levelled town or village
     else {
       const w = wf;
       if (w) { const m = this.m, f = this.f, b = this.b, sd = this.sand, se = this.sea, dx = Math.abs(x - w.x);

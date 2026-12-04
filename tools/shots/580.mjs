@@ -1,41 +1,15 @@
-// An arrest is work done together (docs/ARCHITECTURE.md "One concept, one way"): the handcuffs from behind, the walk on the player's own
-// feet to the car that comes for them, in by the door of a back seat, the officers by theirs (Law.caught / escort / meet / board); out of a
-// taxi by its door (Law.unseat); the cars of a station at the kerb of its street (Law.station, Law.emerge).
-import S from './369.mjs';
-const FRZ = `window.frz = on => { const W = G.Walk; if (!W._u) { W._u = W.update; W.update = function (dt) { if (window.FRZ) return; return W._u.call(W, dt); }; } window.FRZ = on; return 1; }; 1`;
-// scene(ax, az, cx, taxi, cz): the player at (gate + ax, az) (taxi: on the back seat of a car that stands there), a patrol car on the street
-// cx cells along from the gate (cz: at that z, off its lane), its two officers out, one of them face to face with the player: the arrest. till(f): on until
-// f(Law, Walk, Drive, the unit of the patrol car) holds. me(a, pitch, zoom): the third person view from a radians round the player (in a
-// car: round its nose), the world frozen. kerb(): the camera flies over the kerb of the station; sent(n): n cars are sent from it at once to a place 420 cells away, on until
-// the second is out and the first has driven off; over(): the camera above the kerb, looking along the street.
-const LIB = `window.scene = (ax, az, cx, taxi, cz) => { frz(0); const W = G.Walk, L = G.Law, D = G.Drive, w = W.w, p = W.p; G.Fp.on = false; W.night = false; W.dayT = 300; G.Wx.setMode(1); if (W.ride) { L.let = 1; D.exit(true); L.let = 0; } for (const q of L.cars.slice()) L.drop(q); if (window.TX) { const i = G.Town.cars.indexOf(TX); if (i >= 0) G.Town.cars.splice(i, 1); window.TX = null; } L.reset(w); W.keys = {}; if (W.tp) W.act('tp');
-  const run = (s, f) => { for (let i = 0; i < s * 30; i++) { W.update(1 / 30); if (f && f()) return 1; } return 0; };
-  const [gx, gz] = L.gate(); p.fly = false; p.x = gx + ax; p.z = az == null ? gz : az; p.y = G.Ground.at(p.x, p.z, 67) ?? G.Ground.road(p.x, p.z) + 1; p.vy = 0; p.yaw = Math.PI / 2; p.pitch = 0; run(1);
-  if (taxi) { const t = G.Town.build('car_taxi', p.x, gz, -Math.PI / 2, { R: G.RNG(77), seed: 77, solo: true, col: '#f2c230' }); if (!t || !G.Spawn.way(t, 'must')) return 'no taxi'; Object.assign(t, { mode: 'taxi', v: 0, edge: false, dir: 1, empty: false }); window.TX = t; D.enter({ u: t.units[0], n: 2, now: 1 }); run(1); }
-  L.wanted(); L.sta = L.station(p.x, p.z); L.next = 1e9;
-  const c = L.make('car_police', gx + cx, cz == null ? gz : cz, -Math.PI / 2); if (!c) return 'no car'; G.Spawn.way(c, 'must'); L.cars.push(c); window.K = c;
-  L.out(c); run(6, () => L.cops.length === 2 && !L.cops.some(o => o.brd)); const o = L.cops[0]; if (!o) return 'nobody got out';
-  if (taxi) { const [bx, bz] = D.beside(TX.units[0], 2, 3.5); o.x = bx; o.z = bz; o.y = TX.y; } else { o.x = p.x + Math.sin(p.yaw) * 2.2; o.z = p.z + Math.cos(p.yaw) * 2.2; o.y = p.y; }
-  L.arrest(o); return 'st ' + L.st + ', the car ' + Math.round(Math.hypot(c.x - p.x, c.z - p.z)) + ' cells away'; };
-window.till = (f, max) => { frz(0); const W = G.Walk, L = G.Law, D = G.Drive, u = K.units[0]; let i = 0; for (; i < (max || 90) * 60; i++) { W.update(1 / 60); if (f(L, W, D, u)) break; } return (i / 60).toFixed(1) + ' s, st ' + L.st + ', cuffed ' + !!L.cuff + ', riding ' + !!W.ride + ', the leg ' + (K.lg && K.lg.k) + ', v ' + K.v.toFixed(1); };
-window.me = (a, pitch, zoom) => { const W = G.Walk, v = W.ride, o = G.Law.by; cam((v ? v.yaw + Math.PI : W.me ? W.me.yaw : W.p.yaw) + a, pitch, zoom); frz(0); const y0 = W.me && W.me.yaw, c0 = o && [o.x, o.z, o.yaw]; W.update(1e-4); if (W.me && y0 != null && !v) W.me.yaw = y0; frz(1); return 1; };
-window.kerb = n => { frz(0); const W = G.Walk, L = G.Law, p = W.p; if (W.ride) { L.let = 1; G.Drive.exit(true); L.let = 0; } for (const q of L.cars.slice()) L.drop(q); L.reset(W.w); const S = window.ST = L.station(p.x, p.z); if (!S) return 'no station';
-  if (W.tp) W.act('tp'); if (!p.fly) W.act('fly'); Object.assign(p, { x: S.x + S.dx * 46 + 14, z: S.z + S.dz * 46, y: S.sh.y + 30, vy: 0, yaw: Math.atan2(-S.dx, -S.dz) - .25, pitch: -.6 }); W.night = false; W.dayT = 300; return 'kerb ' + [S.x, S.z, S.kerb]; };
-window.over = () => { frz(0); const W = G.Walk, p = W.p, S = ST, px = S.x + S.dx * 30 + S.dz * 40, pz = S.z + S.dz * 30 - S.dx * 40; if (W.tp) W.act('tp'); if (!p.fly) W.act('fly'); Object.assign(p, { x: px, z: pz, y: S.sh.y + 34, vy: 0, yaw: Math.atan2(S.x - S.dz * 14 - px, S.z + S.dx * 14 - pz), pitch: -.6 }); W.update(1e-4); frz(1); return 'over the kerb'; };
-window.sent = n => { frz(0); const W = G.Walk, L = G.Law, p = W.p, S = ST, q = [p.x, p.z], out = () => L.cars.filter(c => !c.hid); L.wanted(); L.sta = S; L.next = 1e9; p.x = S.x - S.dz * 420; p.z = S.z + S.dx * 420; for (let i = 0; i < n; i++) L.send(); p.x = q[0]; p.z = q[1]; let k = 0; for (; k < 60 * 60; k++) { for (const c of L.cars) c.reT = 9; W.update(1 / 60); const C = out(); if (C.length >= 2 && Math.max(...C.map(c => Math.hypot(c.x - S.x, c.z - S.z))) > 34) break; } frz(1); const R = c => { const s = Math.sin(c.yaw), o = Math.cos(c.yaw), l = c.len / 2, w = c.wid / 2; return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [c.x + s * l * a + o * w * b, c.z + o * l * a - s * w * b]); }, hit = (A, B) => { for (const P of [A, B]) for (let i = 0; i < 4; i++) { const nx = P[(i + 1) % 4][1] - P[i][1], nz = P[i][0] - P[(i + 1) % 4][0], pr = Q => Q.map(q => q[0] * nx + q[1] * nz), a = pr(A), b = pr(B); if (Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a)) return false; } return true; }, C = out(), ov = []; for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) if (hit(R(C[i]), R(C[j]))) ov.push([i, j, Math.round(Math.hypot(C[i].x - C[j].x, C[i].z - C[j].z))]); return 'one in another: ' + JSON.stringify(ov) + ', poses ' + JSON.stringify(C.map(c => [Math.round(c.x), Math.round(c.z), +c.yaw.toFixed(2), +c.v.toFixed(1), c.hN || 0])) + ', ' + (k / 60).toFixed(1) + ' s, out ' + out().length + ' of ' + L.cars.length + ', from the kerb ' + out().map(c => Math.round(Math.hypot(c.x - S.x, c.z - S.z))) + ', miss ' + G.Occ.miss; }; 1`.replace(/\n/g, ' ');
-const START = [...S.start, FRZ, LIB];
+// Water thrown by a blast is spray: a charge of power 9 in the river by the bridge leaves the street dry (the world of the report)
+import { byCode, NODRAW, DRAW, LOAD } from './lib.mjs';
+const CODE = '01fe0b065f0c01441c480030aa80890c010a0004000000000000000012a5040280';
+// a clear noon over the bridge, the player held in the air south-east of it
+const here = `(()=>{ const W=G.Walk,p=W.p; W.night=false; W.dayT=400; G.Wx.setMode(1); G.Law.harm=()=>false; G.Fix.on=0; if(!p.fly) W.act('fly'); window.put=()=>{p.x=70; p.z=-33; p.y=90; p.vy=0}; put(); p.yaw=-1.5708; p.pitch=-.3; window.run=s=>{for(let i=0;i<s*60;i++){put(); W.update(1/60);} return 1}; return 1 })()`;
+// the charge on the river 20 cells north of the bridge, its fuse, the rubble and the water after it
+const blast = `(()=>{ const W=G.Walk,w=W.w; let y=140; while(y>0&&!w.get(-54,y,-75)) y--; W.setMode('boom'); G.Boom.setPow(9); G.Boom.last=0; G.Build.tap({x:-54,y,z:-75,nx:0,ny:1,nz:0,id:w.get(-54,y,-75)}); W.setMode('look'); run(10.4); return 1 })()`;
+const still = 'until:(run(1), !G.Boom.jobs.length && !G.Crash.jobs.size && !G.Crash.bat && !G.Flood.dr.length && !G.Crash.list.some(q => q.cmd) && !G.Boom.q.length)';
 export default {
-  scenes: [
-    { id: 'arrest', start: START, shots: [
-      { name: 'arrest-handcuffs-from-behind', note: 1, title: '🚔 The officer has stepped round the player and puts the handcuffs on from behind, hands at their wrists. They stood face to face with the arms out before', steps: ['scene(14, 12, 34)', 'till(L => L.cuff)', 'me(2.2, -.25, .8)', 'wait:7000'] },
-      { name: 'arrest-walked-to-the-gate', note: 1, title: '🚶 The player walks on their own feet behind the officer, across the lawn to the gate of the lot; the patrol car waits on the street', steps: ['till((L, W) => L.cuff && W.p.z < 4, 40)', 'me(2.6, -.3, 1.2)', 'wait:7000'] },
-      { name: 'arrest-in-by-the-back-door', note: 1, title: '🚪 In by the door of a back seat: the door is open and the player steps through it', steps: ['till((L, W, D) => D.tr && D.tr.k === "in" && D.tr.m > .3 && D.tr.m < .7, 60)', 'me(.6, -.2, 1.05)', 'wait:7000'] },
-      { name: 'arrest-officers-at-their-doors', note: 1, title: '🚓 The officers get in by their own doors while the car stands: the door of a front seat is open and an officer steps through its opening', steps: ['till((L, W, D, u) => L.cops.some(q => q.cop === K && q.brd && q.brd.m > .25 && q.brd.m < .6), 40)', 'me(.5, -.2, 1.05)', 'wait:7000'] },
-      { name: 'arrest-car-sets-off', note: 1, title: '🚓 Both officers are in, the doors are shut, and only now the car sets off for the station', steps: ['till((L, W, D, u) => !L.cops.some(q => q.cop === K) && K.lg && (K.lg.k === "go" || K.lg.k === "home") && Math.abs(K.v) > 3, 60)', 'me(.5, -.2, 1.05)', 'wait:6000'] },
-      { name: 'arrest-out-of-a-taxi-by-the-door', note: 3, title: '🚕 Caught on the back seat of a car somebody else drives: the car stands, the door of the seat is open and the player steps out by it; the handcuffs come after that', steps: ['scene(6, null, 46, 1)', 'till((L, W, D) => D.tr && D.tr.k === "out" && D.tr.m > .3 && D.tr.m < .7, 10)', 'me(.7, -.2, 1.05)', 'wait:7000'] },
-    ] },
-    { id: 'station', start: START, shots: [
-      { name: 'station-cars-at-the-kerb', note: 4, title: '🏛️ Three patrol cars sent from the police station at once to a place far away: they come into the world at the kerb of its street one after another, the next when the one before it has driven off; none in the wall or on the front', steps: ['kerb()', 'wait:45000', 'kerb()', 'wait:20000', 'sent(3)', 'over()', 'wait:8000'] },
-    ] },
+  start: byCode(CODE),
+  shots: [
+    { name: 'street-before', title: 'The street and its bridge over the river before the blast', note: 1, steps: [here, LOAD, 'wait:20000'] },
+    { name: 'street-after', title: 'After a charge of power 9 in the river by the bridge: the water flew as spray, the street is dry (8400 cubes of water came down before, 5000 of them on the road)', note: 1, steps: [NODRAW, blast, still, 'run(6)', `(()=>{ for (const f of G.Boom.fires || []) f.t = 0; G.Wx.setMode(1); G.Walk.night=false; return 1 })()`, DRAW, 'wait:25000'] },
   ],
 };

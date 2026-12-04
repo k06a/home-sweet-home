@@ -4,7 +4,9 @@
 const TILE = 64,   // a tile of exact voxels: 64 cells (12.8 m)
   FOG_MIN = 500, FOG_MAX = 5000,                         // view distance: 100 m .. 1 km
   LW = 160, LH = 128;
-const LODN = 8, LODT = 32;   // far levels: cubes of 2, 4 … 256 cells (0.4 … 51 m), 32×32 cubes in a tile
+const HZ_UP = 16;   // how far over the highest thing of the world a tile is taken to reach when the plan asks if the horizon hides it (Land.hzPast)
+const LODN = 8, LODT = 32, LODKEEP = 2;   // far levels: cubes of 2, 4 … 256 cells (0.4 … 51 m), 32×32 cubes in a tile
+// (LODKEEP: how many times the tiles of its own ring a level may keep past the ring while their coarser tiles are on the way, Land.lodPlan)
 const MODQ = { calm: 1500, max: 4000 };   // a far tile over an edit is built again when its edits have stopped for calm ms, at the latest max ms after the first of them
 const ckey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 const _pad = new Uint16Array(PADN), _hs = new Int16Array(18 * 18), _hf = new Float32Array(18 * 18), _shc = new Float32Array(18 * 18), _sc = new Uint16Array(256), _ss = new Uint16Array(256), _rc = new Uint8Array(256), _mf = new Float32Array(18 * 18 * 2), _fl = new Uint8Array(18 * 18), _pl = new Int16Array(18 * 18), _wl = new Uint8Array(18 * 18), _rk = new Uint8Array(18 * 18), _bi = new Uint8Array(18 * 18), _sd = new Uint8Array(18 * 18), _se = new Uint8Array(18 * 18), _lf = new Uint8Array(18 * 18), _fq = new Float32Array(18 * 18), _rd = new Uint8Array(18 * 18), _rl = new Float32Array(18 * 18), _rt = new Float32Array(18 * 18), _rb = new Float32Array(18 * 18);
@@ -126,7 +128,7 @@ const LodPool = {
     if (!this.ok || !L.inf || L.opt.hole) return false;
     if (!L.pid) {
       const m = L.meta, sp = m.spawn, msg = { t: 'land', mb: Mem.budget, st: StShare.all(L.T), fr: FarShare.all(L.T), id: L.pid = ++this.nid, seed: L.seed, opt: L.opt, pal: L.pal.slice(1), sx: L.lot.sx, sz: L.lot.sz, meta: { ox: m.ox, oz: m.oz, nf: m.nf, fh: m.fh, box: m.box, trees: m.trees, flora: m.flora || null, outs: m.outs || null, spawn: { x: sp.x, y: sp.y - L.ly, z: sp.z, yaw: sp.yaw } } };
-      L.wpal = L.pal.length; FarCache.begin(msg); StShare.begin(L); FarShare.begin(L);
+      L.wpal = L.pal.length; FarCache.begin(msg); msg.fc = FarCache.on ? 1 : 0; StShare.begin(L); FarShare.begin(L);
       try { for (const w of this.ws) w.postMessage(msg); } catch (e) { this.fail(); return false; }
     }
     return true;
@@ -140,7 +142,7 @@ const LodPool = {
     const per = GENW.per + (urgent ? GENW.urg : 0); let b = null; for (const w of this.ws) if (w.gb < per && (!b || w.gb < b.gb)) b = w;
     if (!b) return false;
     const j = ++this.seq, k = ckey(cx, cz); this.jobs.set(j, { L, pid: L.pid, g: k, cx, cz, T: Farm.T, w: b, p: p || 0 }); L.gpend.set(k, j); b.busy++; b.gb++;
-    b.postMessage({ t: 'gen', id: L.pid, j, cx, cz, T: Farm.T, p: p || 0 });   // T: the world clock the fields are drawn for (79_farm.js)
+    b.postMessage({ t: 'gen', id: L.pid, j, cx, cz, T: Farm.T, K: Wx.k(), p: p || 0 });   // T: the world clock the fields are drawn for (79_farm.js)
     return true;
   },
   // hand a tile to the worker with the fewest far tiles in hand; false when all of them have enough (a few each: a slow frame must not
@@ -152,8 +154,8 @@ const LodPool = {
     const late = p >= LODW.late, per = L.vs > LEAD.v0 ? LODW.fast : LODW.per; let b = null, any = false;
     for (const w of this.ws) if (w.lb < per) { any = true; if ((!late || w.ll < LODW.lh) && (!b || w.lb < b.lb)) b = w; }
     if (!b) return any ? 2 : 0;
-    const j = ++this.seq; this.jobs.set(j, { L, id, k: t[0], tx: t[1], tz: t[2], late, w: b, p }); L.lpend.set(id, j); b.busy++; b.lb++; if (late) b.ll++;
-    b.postMessage({ t: 'lod', id: L.pid, j, k: t[0], tx: t[1], tz: t[2], f: L.rayK(t[0]), p });
+    const j = ++this.seq, c = FarCache.want(L, t); this.jobs.set(j, { L, id, k: t[0], tx: t[1], tz: t[2], late, w: b, p, c }); L.lpend.set(id, j); b.busy++; b.lb++; if (late) b.ll++;
+    b.postMessage({ t: 'lod', id: L.pid, j, k: t[0], tx: t[1], tz: t[2], f: L.rayK(t[0]), p, c });   // c: the key to keep the tile under (FarCache), '' when it is not to be kept
     return 1;
   },
   // CANCEL AND NEW DEADLINES (29_jobs.js). A column or a far tile out at a worker that nobody wants any more (the player went away, a
@@ -195,9 +197,9 @@ const LodPool = {
   // a fact of the seed about a cell (Facts below: what sails from the port of a settlement cell, the chairlift of a cell of the ski
   // grid), worked out by a worker, always the last one (what it found on the way stays with its land, and the first keeps the lava);
   // 0 when there is none
-  fact(L, kind, gx, gz) {
+  fact(L, kind, gx, gz, due) {
     if (!this.ok || !this.ws || !this.ws.length || !L.pid) return 0; const b = this.ws[this.ws.length - 1];
-    const j = ++this.seq; try { b.postMessage({ t: 'fact', k: kind, id: L.pid, j, gx, gz, p: L.dueAll() }); } catch (e) { return 0; } b.busy++; return j;   // (due after the land: nobody waits to see a fact)
+    const j = ++this.seq; try { b.postMessage({ t: 'fact', k: kind, id: L.pid, j, gx, gz, p: due == null ? L.dueAll() : due }); } catch (e) { return 0; } b.busy++; return j;   // (due after the land: nobody waits to see a fact, unless its kind says when it is seen)
   },
   // the heights of a road far away (74_town_far.js: the cars on it are drawn at them), worked out in the least busy worker; 0 when there is none
   roadH(L, r) {
@@ -246,7 +248,7 @@ const LodPool = {
     if (m.gen) { w.busy--; w.gb--; const J = this.jobs.get(m.j); if (J) { this.jobs.delete(m.j); if (J.pid === J.L.pid) J.L.gotGen(J, m, w); J.L.genFeed(); } return; }   // (pid: an answer about a land told anew since, LodPool.renew, counts colours from another palette)
     w.busy--; w.lb--; const j = this.jobs.get(m.j); if (!j) return; this.jobs.delete(m.j); if (j.late) w.ll--;
     if (m.gone || j.L.lpend.get(j.id) !== m.j) return;   // the land is gone (the tile stays in lpend until lodPump takes it)
-    FarCache.put(j.k, j.tx, j.tz, m.d); j.L.lready.push({ k: j.k, tx: j.tx, tz: j.tz, d: m.d, j: m.j }); j.L.lodMs += m.ms; this.ms += m.ms; this.cnt++; j.L.lodFeed();
+    if (m.c) FarCache.note(j.c, m.d); j.L.lready.push({ k: j.k, tx: j.tx, tz: j.tz, d: m.d, j: m.j }); j.L.lodMs += m.ms; this.ms += m.ms; this.cnt++; j.L.lodFeed();
   },
   // inside a worker: the lands it was told about and the answers. RULE: one Land per world per thread. Far tiles, columns and lava of a
   // world all go through the same Land, so the plans its Terr keeps (roads, towns, railways, airports: the most of what a new region
@@ -260,11 +262,11 @@ const LodPool = {
   // the lands this thread still holds through its global lists though the page has dropped them (0 is the rule; tools/leak.test.mjs)
   held() { const live = new Set(this.lands.values()), old = new Set(); for (const s of Settle.lru) if (s.plan && s.plan.L && !live.has(s.plan.L)) old.add(s.plan.L); if (Lava.wk && ![...live].some(L => L.T === Lava.wk.T)) old.add(Lava.wk.T); return old.size; },
   serve(m) {
-    if (m.t === 'land') { if (m.mb) Mem.budget = m.mb; StShare.pre = m.st || null; const pal = m.pal || [], L = new Land(m.seed, { pal: [null], sx: m.sx, sz: m.sz, meta: m.meta }, pal, m.opt); L.meta.outs = m.meta.outs; L.gsent = pal.length + 1; StShare.pre = null; L.T._stOut = StShare.on ? StShare.since(L.T, m.st) : null; FarShare.put(L.T, m.fr); L.T._frOut = FarShare.on ? [] : null; this.lands.set(m.id, L); return null; }   // gsent: the colours the page knows
+    if (m.t === 'land') { if (m.fc) FarCache.wopen(); if (m.mb) Mem.budget = m.mb; StShare.pre = m.st || null; const pal = m.pal || [], L = new Land(m.seed, { pal: [null], sx: m.sx, sz: m.sz, meta: m.meta }, pal, m.opt); L.meta.outs = m.meta.outs; L.gsent = pal.length + 1; StShare.pre = null; L.T._stOut = StShare.on ? StShare.since(L.T, m.st) : null; FarShare.put(L.T, m.fr); L.T._frOut = FarShare.on ? [] : null; this.lands.set(m.id, L); return null; }   // gsent: the colours the page knows
     if (m.t === 'gen') {   // a column of exact voxels; bad: the page makes it itself (a colour the page does not have yet, the lava of a volcano, a failure)
       const L = this.gland(m.id), t0 = now(); let col = null;
       let why = !L ? 'land' : !L.lot.blk && L.lotCol(m.cx, m.cz) ? 'lot' : '';   // the blocks of the home lot are the page's (Land.lotCol)
-      if (!why) { try { Farm.T = m.T || 0; col = L.gen(m.cx, m.cz); } catch (e) { col = null; why = 'failed: ' + String(e && e.stack || e); }   /* (that column alone: up to build 538 the land of the worker made no column ever after, and no report said so) */ if (col && col.vq) { col = null; why = 'volcano'; } }
+      if (!why) { try { Farm.T = m.T || 0; Wx.kw = m.K || 0; col = L.gen(m.cx, m.cz); } catch (e) { col = null; why = 'failed: ' + String(e && e.stack || e); }   /* (that column alone: up to build 538 the land of the worker made no column ever after, and no report said so) */ if (col && col.vq) { col = null; why = 'volcano'; } }
       const at = L ? L.gsent : 0, add = L && L.pal.length > at ? L.pal.slice(at) : null; if (add) L.gsent = L.pal.length;   // new colours go with the answer, also with a bad one
       if (!col) return { j: m.j, gen: 1, bad: why, at, add, st: L ? StShare.take(L.T) : null, fr: L ? FarShare.take(L.T) : null };
       const tr = []; for (const a of col.ch) if (typeof a !== 'number') tr.push(a.buffer);
@@ -291,7 +293,7 @@ const LodPool = {
     if (m.t === 'fall') { const r = Fall.solve(m.g, m.nx, m.ny, m.nz, m.hit); return { j: m.j, fall: r, tr: [r.idx.buffer, r.comp.buffer, r.att.buffer] }; }
     const L = this.lands.get(m.id); if (!L) return { j: m.j, gone: 1 };   // dropped while the tile waited in the list (a drop is answered at once)
     const st = 2 << m.k, t0 = now(), d = L.lodData(m.tx, m.tz, LODT * st, st, Math.max(1, st >> 1), m.f);
-    return { j: m.j, d, ms: now() - t0, st: StShare.take(L.T), fr: FarShare.take(L.T) };
+    return { j: m.j, d, c: m.c ? FarCache.wput(d, m.c) : 0, ms: now() - t0, st: StShare.take(L.T), fr: FarShare.take(L.T) };   // (kept before its buffers leave this thread with the answer)
   },
 };
 // ---------- Facts: what the seed says of a cell the page holds no land of, worked out by a worker ----------
@@ -308,25 +310,27 @@ const Facts = {
   // answer; peek(T, gx, gz): what the page's own generator knows already (undefined: nothing: it made the land there itself, or a tool asked it) }
   kinds: {},
   w: null, got: new Map(), ask: new Map(), n: {}, own: 0,
-  kind(name, make, take, peek) { this.kinds[name] = { make, take: take || null, peek: peek || null }; },
+  kind(name, make, take, peek, due) { this.kinds[name] = { make, take: take || null, peek: peek || null, due: due || null }; },   // due(L, gx, gz): seconds until the fact is seen (a kind that is drawn); without it a fact waits for the land
   reset(w) { this.w = w; this.got = new Map(); this.ask = new Map(); this.n = {}; this.own = 0; },
-  key(kind, gx, gz) { return kind + ' ' + gx + ' ' + gz; },
+  key(kind, gx, gz, L) { return kind + ' ' + gx + ' ' + gz + (L && L !== this.w ? ' @' + L.pid : ''); },   // (L: a fact of another land than the game's, the start screen's: kept under the land's number)
+  drop(kind, gx, gz, L) { this.got.delete(this.key(kind, gx, gz, L)); },   // a fact its asker keeps a copy of is let go
   has(kind, gx, gz) { return this.got.has(this.key(kind, gx, gz)); },
   of(kind) { const o = [], p = kind + ' '; for (const [k, r] of this.got) if (r && k.startsWith(p)) o.push(r); return o; },
   // a system begins a scan: where no worker works, the page may work out one fact in it
   begin() { this.own = 1; },
   // → the fact of cell gx,gz (null: nothing there), or undefined while it is not known
-  get(kind, gx, gz) {
-    const G = this.got, k = this.key(kind, gx, gz), r = G.get(k); if (r !== undefined) return r;
-    const L = this.w, A = this.ask, K = this.kinds[kind]; if (!L || !L.inf) return undefined;
+  get(kind, gx, gz, L0) {
+    if (L0 && L0 !== this.w && L0.inf && !L0.pid) LodPool.use(L0);   // (its number first: the key of another land's fact holds it)
+    const L = L0 || this.w, own = L === this.w, G = this.got, k = this.key(kind, gx, gz, L), r = G.get(k); if (r !== undefined) return r;
+    const A = this.ask, K = this.kinds[kind]; if (!L || !L.inf) return undefined;
     if (K.peek) { const q = K.peek(L.T, gx, gz); if (q !== undefined) { G.set(k, q); return q; } }
     const pool = LodPool.use(L);   // (the workers are started by whoever needs them first)
     if (!pool && A.size) { A.clear(); this.n = {}; }   // the workers are gone: what they were asked is asked anew
     if (A.has(k)) return undefined;
-    const j = !pool ? 0 : (this.n[kind] | 0) < FACT_ASK ? LodPool.fact(L, kind, gx, gz) : -1;
+    const j = !pool ? 0 : (this.n[kind] | 0) < FACT_ASK ? LodPool.fact(L, kind, gx, gz, K.due ? K.due(L, gx, gz) : null) : -1;
     if (j > 0) { A.set(k, j); this.n[kind] = (this.n[kind] | 0) + 1; }
     if (j || this.own <= 0) return undefined;
-    this.own--; return this.put(kind, gx, gz, K.make(L.T, gx, gz));
+    this.own--; const v = K.make(L.T, gx, gz); if (own) return this.put(kind, gx, gz, v); G.set(k, v === undefined ? null : v); return G.get(k);
   },
   put(kind, gx, gz, r) {
     if (r === undefined) r = null; if (this.got.size > 4000) this.got.clear();   // (a long journey: the oldest are asked again when somebody comes back)
@@ -335,11 +339,16 @@ const Facts = {
   // a worker's answer (an answer for a world that is gone, or asked twice, is dropped). A failure there has a name in the report and
   // leaves the cell with nothing: the page does not try the same thing in a frame
   took(m) {
-    const L = this.w, k = this.key(m.k, m.gx, m.gz); if (!L || m.id !== L.pid || this.ask.get(k) !== m.j) return; this.ask.delete(k); this.n[m.k]--;
+    const L = this.w, own = !!L && m.id === L.pid, k = m.k + ' ' + m.gx + ' ' + m.gz + (own ? '' : ' @' + m.id); if (this.ask.get(k) !== m.j) return; this.ask.delete(k); this.n[m.k]--;
     if (m.err || m.gone) { Guard.fail('Facts.' + m.k, Object.assign(new Error('the ' + m.k + ' of cell ' + m.gx + ',' + m.gz + ': ' + String(m.err || 'no answer').split('\n')[0]), { stack: String(m.err || '') })); this.got.set(k, null); return; }
-    this.put(m.k, m.gx, m.gz, m.r);
+    if (own) this.put(m.k, m.gx, m.gz, m.r); else this.got.set(k, m.r === undefined ? null : m.r);
   },
 };
+// The depth field of the sea (Sea.fill, 23_sea.js) in blocks: the fine field and the coarse one. A block within the rings of waves
+// is water under the eye: due at once, the nearest first. Past them it only waits to scroll in, and is due after the land as any fact.
+const seaDue = X => (L, gx, gz) => { const B = SEA_B * X, d = Math.max(0, Math.hypot((gx + .5) * B - Sea.cx, (gz + .5) * B - Sea.cz) - B); return d > Sea.R ? L.dueAll() : LODW.due + (LODW.late - LODW.due) * d / Sea.R; };
+Facts.kind('sea', (T, gx, gz) => Sea.block(T, SEA_TX, gx, gz), null, null, seaDue(SEA_TX));
+Facts.kind('sea4', (T, gx, gz) => Sea.block(T, SEA_TX2, gx, gz), null, null, seaDue(SEA_TX2));
 // ---------- the settlements of a world, made once for all the threads ----------
 // Every thread that makes land plans the region around it first: the roads of a settlement cell need the towns of the cells around
 // (Roads.cell → Settle.cell over some 24 × 24 cells, 7.7 km a side), and each town looks for its place (Settle.look: tens of points of the
@@ -431,12 +440,12 @@ const FarCache = {
     if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { if (e && e.quota) this.room = Math.max(0, e.quota - (e.usage || 0)); }).catch(() => {});
     if (!sb) return Promise.resolve(indexedDB);
     return sb.open('far', { persisted: false, durability: 'relaxed' }).then(b => {
-      if (!store.get('farcB', 0)) { store.set('farcB', 1); store.set('farc', []); try { indexedDB.deleteDatabase('hsh-far'); } catch (e) {} }   // moved into the bucket: the old copy goes
+      if (!IN_WORKER && !store.get('farcB', 0)) { store.set('farcB', 1); store.set('farc', []); try { indexedDB.deleteDatabase('hsh-far'); } catch (e) {} }   // moved into the bucket: the old copy goes
       return b.indexedDB;
     }).catch(() => indexedDB);
   },
   db() {   // (closed: the browser cleared the bucket, the tiles are built again)
-    return this.p || (this.p = this.idb().then(f => new Promise((res, rej) => { const r = f.open('hsh-far', 1); r.onupgradeneeded = () => r.result.createObjectStore('t'); r.onsuccess = () => { r.result.onclose = () => { this.p = this.pk = null; this.have = null; }; res(r.result); }; r.onerror = () => rej(r.error); }))
+    return this.p || (this.p = this.idb().then(f => new Promise((res, rej) => { const r = f.open('hsh-far', 1); r.onupgradeneeded = () => r.result.createObjectStore('t'); r.onsuccess = () => { r.result.onclose = () => { this.p = this.pk = null; this.have = this.h = null; }; res(r.result); }; r.onerror = () => rej(r.error); }))
       .catch(() => { this.on = false; return null; }));
   },
   cap() { const c = (Mem.phone || Mem.budget < 600 ? 64 : 256) * 1048576; return this.room ? Math.max(8 * 1048576, Math.min(c, this.room * .1)) : c; },
@@ -482,15 +491,19 @@ const FarCache = {
       catch (e) { for (const r of Q) back(r, null); }
     }), 0);
   },
-  // a tile a worker built (before it goes to the graphics card: the store copies it now)
-  put(k, tx, tz, d) {
-    if (!this.on || this.b > this.cap() * .75) return;
-    const n = (d.buf ? d.buf.byteLength : 0) + (d.sbuf ? d.sbuf.byteLength : 0) + (d.gbuf ? d.gbuf.byteLength : 0) + 64, key = this.key(k, tx, tz, d.f);
-    if (this.have && this.have.has(key)) return;
-    this.b += n; this.put0++; if (this.have) this.have.add(key);
-    this.db().then(db => { if (!db) return; try { db.transaction('t', 'readwrite').objectStore('t').put(d, key); } catch (e) {} });
+  // RULE: the thread that made a thing stores it. Writing a tile into the store copies its buffers, and that copy was 1.1 to 1.8% of the
+  // page's time in a ride or a flight while every tile was written by the page (up to build 569). The page only decides (want: the
+  // key to keep a tile under, '' when the store is full or has it) and counts (note); the worker that built the tile writes it
+  // (wput), before the buffers leave it with the answer. A worker opens the store as it is told of a land (wopen); a tile made before
+  // the store is open is not kept (its answer says so, c: 0) and is built again another day.
+  want(L, t) { if (!this.on || this.b > this.cap() * .75) return ''; const key = this.key(t[0], t[1], t[2], L.rayK(t[0])); return this.have && this.have.has(key) ? '' : key; },
+  note(key, d) {
+    this.b += (d.buf ? d.buf.byteLength : 0) + (d.sbuf ? d.sbuf.byteLength : 0) + (d.gbuf ? d.gbuf.byteLength : 0) + 64; this.put0++; if (this.have) this.have.add(key);
     if (!(this.put0 & 31)) this.save();
   },
+  h: null, wn: 0,   // inside a worker: the open store, the tiles written
+  wopen() { if (!this.h && typeof indexedDB !== 'undefined') this.db().then(db => { this.h = db; }); },
+  wput(d, key) { const db = this.h; if (!db) return 0; try { db.transaction('t', 'readwrite').objectStore('t').put(d, key); this.wn++; return 1; } catch (e) { return 0; } },
   save() { const L = store.get('farc', []), e = L.find(e => e.ns === this.ns); if (e) { e.b = this.b; store.set('farc', L); } },
 };
 const LAND_BUILT = new Set(['asph', 'walk', 'line', 'curb', 'metal', 'glow', 'wall', 'roof', 'plank', 'rail']);   // the land's own ids that are man-made
@@ -844,7 +857,7 @@ class Land {
     if (h(1) < (Math.abs(i) < 2 ? 0 : Math.abs(i) < 10 ? .12 : .3) || i === 2) { const kind = i === 2 ? 'grocery' : SHOP_KINDS[Math.floor(h(2) * SHOP_KINDS.length)], x0 = i * SLOT + 28; s = { i, shop: kind, seed: sd, sx: 120, x0, box: { x0: x0 + 20, z0: 30, x1: x0 + 101, z1: 91, h: 19, rh: 1, wm: MAT.plain, wc: SHOPS[kind].wall, rm: MAT.concrete, rc: '#8d8f92' } }; }
     else {
       // every neighbour is different: the size of the house (70–340 m², small ones are more common), its wings, the depth of the garden
-      const P2 = { floors: 1 + Math.floor(h(4) * 2.6), beds: 1 + Math.floor(h(5) * 4), baths: 1 + Math.floor(h(6) * 2), garage: h(7) < .25 ? 1 : 0, garden: [0, 1, 1, 2][Math.floor(h(11) * 4)], area: Math.round(70 * Math.pow(2, h(10) * h(10) * 2.3)), wings: 1, maxZ: SLOT - 4, pool: h(8) < .35 ? 1 : 0, trees: 1, flowers: 1, terrace: 1, fence: h(9) < .5 ? 1 : 2, roof: 'any', style: 'any', furnish: 1, type: h(12) < .7 ? this.streetG() : 'any', biome: BIOMES[this.T.biome(i * SLOT + 88, 60)], gh: GFLOOR.gh, gl: GFLOOR.gl };   // the neighbours build by the house rules of the world's gw (a later gh they take gets a gw step here)
+      const P2 = { floors: 1 + Math.floor(h(4) * 2.6), beds: 1 + Math.floor(h(5) * 4), baths: 1 + Math.floor(h(6) * 2), garage: h(7) < .25 ? 1 : 0, garden: [0, 1, 1, 2][Math.floor(h(11) * 4)], area: Math.round(70 * Math.pow(2, h(10) * h(10) * 2.3)), wings: 1, maxZ: SLOT - 4, pool: h(8) < .35 ? 1 : 0, trees: 1, flowers: 1, terrace: 1, fence: h(9) < .5 ? 1 : 2, roof: 'any', style: 'any', furnish: 1, type: h(12) < .7 ? this.streetG() : 'any', biome: BIOMES[this.T.biome(i * SLOT + 88, 60)], gh: (this.T.gw | 0) >= CHAIN_GW ? CHAIN_GH : (this.T.gw | 0) >= HFIN_GW ? HFIN_GH : GFLOOR.gh, gl: GFLOOR.gl, found: (this.T.gw | 0) >= FOUND_GW };   // the neighbours build by the house rules of the world's gw (a later gh they take gets a gw step here: HFIN_GW, the finish of 36_detail.js)
       let plan = genPlan(P2, sd, i & 3);
       if (20 + plan.wl + plan.W + 1 + plan.wr + 20 + (plan.garage ? 18 : 0) > SLOT - 4 || 32 + plan.D + 1 + plan.wb + 12 > SLOT - 4) { P2.wings = 0; plan = genPlan(P2, sd, i & 3); }   // the wings do not fit the lot
       // a house too big for its slot gets another storey, then fewer square metres, no garage, fewer bedrooms
@@ -859,8 +872,9 @@ class Land {
   // dense world of a lot (built on first access, the last few are kept)
   slotWorld(s) {
     if (!s.w) {
-      const w = s.w = s.shop ? buildShop(s.seed, s.shop, !this.T.noRoad) : buildHouse(s.plan, s.P);
+      const w = s.shop ? buildShop(s.seed, s.shop, !this.T.noRoad, (this.T.gw | 0) >= FOUND_GW) : buildHouse(s.plan, s.P);
       if (s.shop) furnishShop(w); else furnishWorld(w, s.P);
+      s.w = Runs.of(w.blk, w.sx, w.sy, w.sz); s.w.insts = w.insts;   // (what is kept of it: the blocks as runs and the furniture; the dense world goes)
       if (!s.flora) s.flora = (w.meta && w.meta.flora || []).map(t => Object.assign({}, t, { x: t.x + s.x0, y: LG, R: Math.ceil(Sp.reach(t.sp, t.H)) }));
       s.map = new Uint16Array(w.pal.length); for (let i = 1; i < w.pal.length; i++) s.map[i] = this.bid(w.pal[i][0], w.pal[i][1]);
       this.slru.push(s); if (this.slru.length > (Mem.small() ? 3 : 6)) { const o = this.slru.shift(); o.w = null; o.map = null; }
@@ -872,8 +886,8 @@ class Land {
   // trees and fences come out right, rooms stay hollow. Computed once per lot from its dense world: [x, z, w, y0, y1, id] × n
   slotSky(s) {
     if (s.sky) return s.sky;
-    const w = this.slotWorld(s), m = s.map, out = [], sx = w.sx, sz = w.sz, sy = w.sy, b = w.blk;
-    const at = (x, y, z) => { let v = b[(y * sz + z) * sx + x]; if (!v && x + 1 < sx) v = b[(y * sz + z) * sx + x + 1]; if (!v && z + 1 < sz) { v = b[(y * sz + z + 1) * sx + x]; if (!v && x + 1 < sx) v = b[(y * sz + z + 1) * sx + x + 1]; } return v; };
+    const w = this.slotWorld(s), m = s.map, out = [], sx = w.sx, sz = w.sz, sy = w.sy;
+    const at = (x, y, z) => { let v = Runs.at(w, x, y, z); if (!v && x + 1 < sx) v = Runs.at(w, x + 1, y, z); if (!v && z + 1 < sz) { v = Runs.at(w, x, y, z + 1); if (!v && x + 1 < sx) v = Runs.at(w, x + 1, y, z + 1); } return v; };
     for (let z = 0; z < sz; z += 2) { let run = null;
       for (let x = 0; x < sx; x += 2) {
         let y = sy - 1; while (y >= GY && !at(x, y, z)) y--;
@@ -1089,7 +1103,7 @@ class Land {
     let hmin = 1e9, hmax = -1e9, wet = false, pmax = 0, wmax = 0, vol = null, lq0 = 9, lq1 = 0, nrb = 0, ntn = 0;
     for (let k = 0; k < 18; k++) for (let i = 0; i < 18; i++) {
       const q = k * 18 + i, hv = T.at(X0 + i - 1, Z0 + k - 1), h = Math.floor(hv);
-      _hs[q] = h; _hf[q] = hv; _mf[q * 2] = T.m; _mf[q * 2 + 1] = T.f; _fl[q] = T.flat > .999 ? 1 : 0; _pl[q] = T.pool; _wl[q] = WL; _rk[q] = T.rk; _bi[q] = T.b; _sd[q] = T.sand; _se[q] = T.sea; _lf[q] = T.lf; _fq[q] = T.lq; _rd[q] = T.rd; _rl[q] = T.rdl; _rt[q] = T.rdt; _rm[q] = T.rd && T.rdr && T.gw >= SPB_GW ? Roads.px(T.rdr, T.rdt) : 0; _rb[q] = T.rdb; _dk[q] = T.dk; _rg[q] = T.rdg; _rrl[q] = T.rrl; _rr[q] = T.rd === 7 ? T.rdr : T.rrl < 50 ? T.rrr : null; _rtn[q] = T.rtn; if (T.rtn) { _rtl[q] = T.rtl; _rtt[q] = T.rtt; _rtr[q] = T.rtr; } if (T.rdb || T.dk) nrb++; _tn[q] = T.tn; if (T.tn) { _tnl[q] = T.tnl; _tnt[q] = T.tnt; _tnr[q] = T.tnr; ntn++; }
+      _hs[q] = h; _hf[q] = hv; _mf[q * 2] = T.m; _mf[q * 2 + 1] = T.f; _fl[q] = T.flat > .999 ? 1 : 0; _pl[q] = T.pool; _wl[q] = WL; _rk[q] = T.rk; _bi[q] = T.b; _sd[q] = T.sand; _se[q] = T.sea; _lf[q] = T.lf; _fq[q] = T.lq; _rd[q] = T.rd; _rl[q] = T.rdl; _rt[q] = T.rdt; _rm[q] = T.rd && T.rdr && T.gw >= SPB_GW ? Roads.px(T.rdr, T.rdt) : 0; _rb[q] = T.rdb; _dk[q] = T.dk; _rg[q] = T.rdg; _rrl[q] = T.rrl; _rr[q] = T.rd === 7 ? T.rdr : T.rrl < 50 ? T.rrr : null; _rtn[q] = T.rtn; if (T.rtn) { _rtl[q] = T.rtl; _rtt[q] = T.rtt; _rtr[q] = T.rtr; } if (T.rdb || T.dk) nrb++; _tn[q] = T.tn; if (T.tn) { _tnl[q] = T.tnl; _tnt[q] = T.tnt; _tnc[q] = T.tnc; _tnr[q] = T.tnr; ntn++; }
       if (T.lq > .01) { vol = T.vq; if (T.lq < lq0) lq0 = T.lq; if (T.lq > lq1) lq1 = T.lq; }
       if (i > 0 && i < 17 && k > 0 && k < 17) { if (h < hmin) hmin = h; if (h > hmax) hmax = h; if (h < WL) { wet = true; if (WL > wmax) wmax = WL; } if (T.pool > pmax) pmax = T.pool; }
     }
@@ -1245,9 +1259,12 @@ class Land {
     }
     // --- a neighbour's lot or a shop ---
     if (Z1 >= 0 && Z0 < SLOT && T.built(Math.floor(X0 / SLOT))) {
-      const sl = this.slot(Math.floor(X0 / SLOT)), lw = this.slotWorld(sl), lb = lw.blk, lm = sl.map, ly0 = this.ly, ax = sl.x0;
-      for (let z = Math.max(Z0, 0); z <= Math.min(Z1, lw.sz - 1); z++) for (let x = Math.max(X0, ax); x <= Math.min(X1, ax + lw.sx - 1); x++)
-        for (let y = 0; y < lw.sy; y++) put(x, y + ly0, z, lm[lb[(y * lw.sz + z) * lw.sx + x - ax]]);
+      const sl = this.slot(Math.floor(X0 / SLOT)), lw = this.slotWorld(sl), lr = lw.r, lo = lw.o, lm = sl.map, ly0 = this.ly, ax = sl.x0;
+      for (let z = Math.max(Z0, 0); z <= Math.min(Z1, lw.sz - 1); z++) for (let x = Math.max(X0, ax); x <= Math.min(X1, ax + lw.sx - 1); x++) {
+        const q = z * lw.sx + x - ax; let y = 0;
+        for (let i = lo[q], e = lo[q + 1]; i < e; i++) for (const y1 = lr[i * 2], id = lm[lr[i * 2 + 1]]; y < y1; y++) put(x, y + ly0, z, id);
+        for (; y < lw.sy; y++) put(x, y + ly0, z, 0);
+      }
     }
     made = true; Settle.keep(this, X0, Z0, _kp, KEEP); Air.keep(this, X0, Z0, _kp); Port.keep(this, X0, Z0, _kp);
     if (T.gw >= MOOR_GW) { const mb = T.moor() && T.moor().box; if (mb && X1 >= mb[0] && X0 <= mb[2] && Z1 >= mb[1] && Z0 <= mb[3]) for (let z = Math.max(Z0, mb[1]); z <= Math.min(Z1, mb[3]); z++) for (let x = Math.max(X0, mb[0]); x <= Math.min(X1, mb[2]); x++) { const o = (z - Z0) << 4 | (x - X0); if (_kp[o] < WL0 + 16) _kp[o] = WL0 + 16; } }   // the mooring of the home's boat: nothing wild (a boulder, reeds) rises into it (Terr.moor)
@@ -1542,6 +1559,27 @@ class Land {
     quadsToVerts(_qo, 4, this._fill, new Int16Array(bo), new Uint8Array(bo), 0); quadsToVerts(_qt, 4, this._fill, new Int16Array(bt), new Uint8Array(bt), 0);
     return { vo: new Uint8Array(bo), vt: new Uint8Array(bt), no: _qo.n, nt: _qt.n };
   }
+  // The map of built columns (32_own.js, rule 1): a byte per column, 255 where the exact voxels of the column are drawn whole (every
+  // brick meshed and in its group). Written whenever a group is built or goes, so it says what the exact pass draws this frame.
+  ownPut(gx, gz) {
+    const B = this.ownB || (this.ownB = new Uint8Array(OWN_N * OWN_N));
+    for (let k = 0; k < 2; k++) for (let i = 0; i < 2; i++) {
+      const cx = gx * 2 + i, cz = gz * 2 + k, col = this.cols.get(ckey(cx, cz)), v = col && col.mesh && col.ready ? 255 : 0, at = Own.at(B, cx, cz);
+      if (B[at] !== v) { B[at] = v; const r = at / OWN_N | 0; if (!(r >= this.ownR0)) this.ownR0 = r; if (!(r <= this.ownR1)) this.ownR1 = r; }
+    }
+  }
+  // the map as a texture on its unit, the rows that changed sent first
+  ownBind() {
+    const B = this.ownB || (this.ownB = new Uint8Array(OWN_N * OWN_N)); gl.activeTexture(gl.TEXTURE0 + OWN_U); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (!this.ownT) {
+      this.ownT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.ownT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, OWN_N, OWN_N, 0, gl.RED, gl.UNSIGNED_BYTE, B);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); Mem.setTex('own', OWN_N * OWN_N);
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, this.ownT);
+      if (this.ownR1 >= this.ownR0) { const r0 = this.ownR0, n = this.ownR1 - r0 + 1; gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, OWN_N, n, gl.RED, gl.UNSIGNED_BYTE, B.subarray(r0 * OWN_N, (r0 + n) * OWN_N)); }
+    }
+    this.ownR0 = OWN_N; this.ownR1 = -1; gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.activeTexture(gl.TEXTURE0); return true;
+  }
   // The faces of a group (2×2 columns) as one mesh. A brick's records live in memory only from its meshing to the next build of
   // its group: then the card holds them (m.vo = m.vt = null, m.g = the group, m.oo / m.ot = where), and a later build copies
   // them on the card (QMesh.join) beside the fresh records of the bricks that changed.
@@ -1555,6 +1593,7 @@ class Land {
         if (!m && !sv) continue; if (m) { list.push(m); no += m.no; nt += m.nt; if (!m.vo) old++; } if (cy * 16 < y0) y0 = cy * 16; if (cy * 16 + 16 > y1) y1 = cy * 16 + 16;
       }
     }
+    this.ownPut(gx, gz);
     if (!no && !nt && !ns) { if (g) { g.mesh.free(); this.groups.delete(gk); } return; }
     let sbuf = null; if (ns) { sbuf = new Uint8Array(ns * 64); let o = 0; for (const v of sl) { sbuf.set(v, o); o += v.length; } }   // the faces of shaped blocks as vertices (10_shape.js)
     if (!g) { g = { mesh: new QMesh(1), no: 0, nt: 0, x0: gx * 32, z0: gz * 32, x1: gx * 32 + 32, z1: gz * 32 + 32, y0: 0, y1: 0, M: new Float32Array([.25, 0, 0, 0, 0, .25, 0, 0, 0, 0, .25, 0, gx * 32, 0, gz * 32, 1]) }; this.groups.set(gk, g); }
@@ -1627,6 +1666,7 @@ class Land {
   remesh(ms) {
     if (!this.jq.size && !this.gdirty.size) return true;
     const t0 = now(), end = ms + JOB_OVER * ms; this.jn = 0; this.jq.run(ms, j => this.jmake(j, t0, j.due <= this.jt + LODW.due ? end : ms), now, this.jt = this.jnow(), JOB_OVER * ms, LODW.due);
+    MeshW.flush();
     for (const gk of this.gdirty) this.buildGroup(gk);
     this.gdirty.clear();
     return !this.dirty.size;
@@ -1811,11 +1851,18 @@ class Land {
   // by the distance alone: the finer tiles of a place the player flies to are still on their way (always, when the workers are slow),
   // so the land seen from afar was let go first and came back seconds later, and the hole showed the fog (white).
   lodPast(k, l) { const s = LODT * (2 << k), tx = Math.round(l.x0 / s), tz = Math.round(l.z0 / s); return !k || this.covered(k - 1, 2 * tx, 2 * tz) && this.covered(k - 1, 2 * tx + 1, 2 * tz) && this.covered(k - 1, 2 * tx, 2 * tz + 1) && this.covered(k - 1, 2 * tx + 1, 2 * tz + 1); }
-  // and may a tile farther than its ring go: when a coarser tile that draws its place is taken in, or it is far beyond (the bound of
-  // what is kept: the coarser tiles of a place left behind are a few and come soon). What draws the place of a mesh tile: any coarser
+  // and may a tile farther than its ring go: when a coarser tile that draws its place is taken in, or there is no room to keep it (LODKEEP
+  // in lodPlan; up to build 568 the bound was a distance, 2.6 of the ring: a tile left behind went there whether or not its coarser tile had come,
+  // and with the workers busy ahead it had not). What draws the place of a mesh tile: any coarser
   // mesh tile (it owns every quarter the finer level has not built), or the first field of the ray horizon (drawn inside its ring
   // where the meshes are missing, rayIn); of a field: the field of the next level (the ray reads one level up or down, FS_RAY).
-  lodOver(k, l, top) { const s = LODT * (2 << k), f = !!this.rayK(k), to = f ? k + 1 : this.rayK(RAYK) ? RAYK : top; let tx = Math.round(l.x0 / s), tz = Math.round(l.z0 / s); for (let j = k + 1; j <= Math.min(to, top); j++) { tx >>= 1; tz >>= 1; if (this.lods[j].has(ckey(tx, tz))) return true; } return k >= top; }
+  lodOver(k, l, top, owe) {
+    const s = LODT * (2 << k), f = !!this.rayK(k), to = Math.min(f ? k + 1 : this.rayK(RAYK) ? RAYK : top, top); let tx = Math.round(l.x0 / s), tz = Math.round(l.z0 / s);
+    for (let j = k + 1; j <= to; j++) { tx >>= 1; tz >>= 1; if (this.lods[j].has(ckey(tx, tz))) return true; }
+    if (k >= top) return true;
+    if (owe) { tx = Math.round(l.x0 / s); tz = Math.round(l.z0 / s); for (let j = k + 1; j <= to; j++) { tx >>= 1; tz >>= 1; owe.add(j + ckey(tx, tz) * 8); } }   // (the tiles this one waits for: wanted as much as the tiles ahead, lodPlan)
+    return false;
+  }
   // and may a tile of a level over the top one go (the rings grew, the binoculars: the top level reaches the edge of the view now): when
   // the top level draws all of its place that the top level is wanted at (the ray reads one level up where its own is not loaded, FS_RAY).
   // Up to build 557 such a tile went at once, and the land past the old ring of the new top level was blank until its tiles were made.
@@ -2070,6 +2117,20 @@ class Land {
   // finer towards the middle only waste work (cubes of a thirtieth of a pixel in the middle, coarse ones at the edges). There one
   // level fits the whole screen: lodU = that level + 1 (0: the rings of the walk), mapH = half the screen rectangle in cells, and
   // only the tiles of that level under the rectangle are wanted. Its ring starts at 0 and ends nowhere.
+  // the step of heights (cells) of the coarsest far level drawn nearer than d: a level stands on steps of half its cube (lodPump, lodData),
+  // and what is drawn that much lower than the land hides that much less (Horizon.set, 19_horizon.js)
+  lodQ(d) { let k = 0; const top = this.lodTop(); while (k < top && this.lodR(k + 1) < d) k++; return 1 << k; }
+  // NOTHING BEHIND THE HORIZON IS MADE. A far tile whose whole box lies behind the horizon of the little planet, whatever may stand on it
+  // (the highest thing the world has, LSY, and HZ_UP over it), is never drawn (Horizon.box in Camera.boxVisible), so the plan does not ask
+  // for it: no worker builds it, nothing of it is kept. hzCam is the camera whose line the law set last (Horizon.set), the distances of
+  // the plan are from the player, so the tile is taken nearer and farther by how far the eye stands from the player (the third person).
+  // The plan is made anew when the line has moved: the horizon by 2%, the eye by HZ_UP / 2 up or down (hzMoved). hzN: tiles not asked.
+  hzPast(dn, df) { const c = this.hzCam; if (!c || !(c.hd < 1e9)) return false; const m = Math.hypot(c.eye[0] - this.px, c.eye[2] - this.pz); return Horizon.box(c, dn - m, df + m, LSY + HZ_UP); }
+  hzMoved(P) { const c = this.hzCam, d = c ? c.hd : 0, e = c ? c.eye[1] : 0; return !this.lodU && (Math.abs(d - (P[8] || 0)) > .02 * Math.max(d, P[8] || 0) || Math.abs(e - (P[9] || 0)) > HZ_UP / 2); }
+  // the lowest level the wide surface of the land has within d of (x, z): the still water of the world, and the water of the basin under
+  // the cliff of the home where that is near (Terr.nat: the basin lies before the cliff, within 1700 cells of the home along the street
+  // and 2300 out). Narrow things cut lower (a rift crack, a pit) hide nothing wide: they do not count.
+  hzFloor(x, z, d) { const T = this.T; return T && T.cliff && Math.abs(x - T.lx / 2) < 1700 + d && z > -200 - d && z < 2700 + d ? WLB - 1 : WL0 - 1; }
   lodR(k) { const u = this.lodU; return u ? (k < u ? 0 : 1e7) : (2 << k) * this.lodC; }
   lodTop() { if (this.lodU) return this.lodU - 1; let k = 0; while (k < LODN - 1 && this.lodR(k + 1) < this.farR()) k++; return k; }
   // a far tile lies outside the map's rectangle widened by m cells
@@ -2097,22 +2158,34 @@ class Land {
   lodPlan() {
     { const n = this.lodLost(1); if (n) Log.add('warn', `far tiles: ${n} asked for and held by nobody, asked again`); }
     if (this.lodU) return this.lodPlanU();
-    const px = this.px, pz = this.pz, R = this.farR(), top = this.lodTop(), todo = [], fx = this.fx, fz = this.fz;
+    const px = this.px, pz = this.pz, R = this.farR(), top = this.lodTop(), todo = [], fx = this.fx, fz = this.fz, owe = new Set(); this.lkeep = []; this.hzN = 0;
     for (let k = 0; k < LODN; k++) {
       const m = this.lods[k], st = 2 << k, size = LODT * st, rin = k ? this.lodR(k) : 0, rout = k >= top ? R : Math.min(R, this.lodR(k + 1));
       const dn = (x0, z0) => Math.hypot(Math.max(x0 - px, 0, px - x0 - size), Math.max(z0 - pz, 0, pz - z0 - size)), df = (x0, z0) => Math.hypot(Math.max(px - x0, x0 + size - px), Math.max(pz - z0, z0 + size - pz));
       // (a tile of the other kind: the map was closed, or the ray failed; nearer than its ring: once the finer levels draw its place, Land.lodPast)
-      for (const [key, l] of m) if (k > top && this.lodAbove(k, l, top) || k <= top && dn(l.x0, l.z0) > rout * 1.3 + size * .5 && (dn(l.x0, l.z0) > rout * 2.6 + size || this.lodOver(k, l, top)) || k <= top && df(l.x0, l.z0) < rin * .6 && this.lodPast(k, l) || !l.f !== !this.rayK(k)) { l.mesh.free(); m.delete(key); }
+      const late = [];
+      for (const [key, l] of m) {
+        const d = dn(l.x0, l.z0); let go = !l.f !== !this.rayK(k) || (k > top ? this.lodAbove(k, l, top) : df(l.x0, l.z0) < rin * .6 && this.lodPast(k, l));
+        // farther than its ring: it goes once a coarser tile draws its place (lodOver), or where nothing is wanted in its place (past the view; a field: past
+        // the reach of the texture that holds it); till then it is kept and counted
+        if (!go && k <= top && d > rout * 1.3 + size * .5 && !(go = d > (l.f ? rout * 2.6 : Math.max(rout * 2.6, R * 1.3)) + size || this.lodOver(k, l, top, owe))) late.push([d, key, l]);
+        if (go) { l.mesh.free(); m.delete(key); }
+      }
+      // THE BOUND OF WHAT IS KEPT IS MEMORY, NOT DISTANCE: a level keeps at most LODKEEP times the tiles of its own ring past the ring; over that the farthest go
+      { const cap = Math.ceil(LODKEEP * Math.PI * rout * rout / (size * size)); this.lkeep[k] = Math.min(late.length, cap); if (late.length > cap) { late.sort((a, b) => b[0] - a[0]); for (let i = late.length - cap; i-- > 0;) { late[i][2].mesh.free(); m.delete(late[i][1]); } } }
       if (k > top) continue;
       const lo = rin * .92, hi = rout * 1.08, n = Math.ceil(hi / size) + 1, cx = Math.floor(px / size), cz = Math.floor(pz / size);
       for (let b = -n; b <= n; b++) for (let a = -n; a <= n; a++) {
         const tx = cx + a, tz = cz + b, x0 = tx * size, z0 = tz * size, d = dn(x0, z0);
         if (d > hi || m.has(ckey(tx, tz)) || df(x0, z0) < lo || (this.lpend.size && this.lpend.has(k + ckey(tx, tz) * 8))) continue;
+        if (this.hzPast(d, df(x0, z0))) { this.hzN++; continue; }   // wholly behind the horizon of the little planet: never seen, so never made (hzPast)
         const ex = x0 + size / 2 - px, ez = z0 + size / 2 - pz;
-        todo.push([k, tx, tz, d / st * (d < size || ex * fx + ez * fz > 0 ? 1 : 1.8) - k * .01]);
+        todo.push([k, tx, tz, d / st * (d < size || ex * fx + ez * fz > 0 || owe.has(k + ckey(tx, tz) * 8) ? 1 : 1.8) - k * .01]);   // (behind the player: later, but for a tile that a finer one kept past its ring waits for)
       }
     }
-    todo.sort((a, b) => b[3] - a[3]); this.lplan = [px, pz, this.lodC, R, 0]; this.rinT = 0; this.lodCut();
+    todo.sort((a, b) => b[3] - a[3]); this.rinT = 0;
+    { const c = this.hzCam; this.lplan = [px, pz, this.lodC, R, 0, 0, 0, 0, c ? c.hd : 0, c ? c.eye[1] : 0]; }   // (8, 9: the line of the horizon the plan was made by, hzMoved)
+    this.lodCut();
     // with worker threads the few tiles only this thread can build go to a list of their own
     if (this.pid) { this.lloc = todo.filter(t => this.lodLocal(t[0], t[1], t[2])); this.ltodo = todo.filter(t => !this.lodLocal(t[0], t[1], t[2])); } else { this.ltodo = todo; this.lloc = []; }
   }
@@ -2457,6 +2530,7 @@ class Land {
     // far tiles: when everything nearby is ready (or one per frame)
     // far tiles: at least one per frame, and as many as fit into the time left (more when everything nearby is ready)
     if (par) { StShare.tick(this, px, pz); FarShare.tick(this); }
+    { const P = this.lplan; if (P && this.hzMoved(P)) this.lplan = null; }   // (the line of the horizon has moved: the plan is made anew)
     { const P = this.lplan; if (!P || (P[5] | 0) !== (this.lodU | 0) || this.lodU && (Math.abs(P[6] / this.mapH[0] - 1) > .03 || Math.abs(P[7] / this.mapH[1] - 1) > .03) || Math.hypot(P[0] - px, P[1] - pz) > 16 || Math.abs(P[2] / this.lodC - 1) > .03 || Math.abs(P[3] / this.farR() - 1) > .03 || (!this.ltodo.length && !this.lloc.length && !this.lpend.size && ++P[4] > 40)) this.lodPlan(); }
     let n = 0;
     if (par) n = this.lodPump(ms, t0) + this.lpend.size + this.lready.length + this.lloc.length;
@@ -2476,36 +2550,36 @@ class Land {
     // - a tile of exact voxels is drawn when all of it is built (or when there is no 0.4 m tile to stand in for it),
     //   and the 0.4 m tile of the same place is drawn only until then;
     // - exact voxels end where the 0.8 m level starts (the same dithered cut as between far levels), once that level is there.
-    const cut = u.uLod != null, r1 = this.lodR(1), l0 = this.lods[0], l1 = this.lods[1], s1 = LODT * 4, own = this._own || (this._own = new Map()); let cu = 1e9;
+    // Who draws is decided in one place for every level and every state of loading: Own (32_own.js). Up to build 579 the rule was
+    // written here level by level and had gaps: a tile with some columns still on their way and no 0.4 m tile yet drew its exact
+    // voxels and the 0.8 m tile over them, and a tile whose parent was missing drew under its grandparent.
+    const cut = u.uLod != null, r1 = this.lodR(1), own = this._own || (this._own = new Map()); let cu = 1e9;
     if (!pass) own.clear();
     const fine = (tx, tz) => { const k = ckey(tx, tz); let v = own.get(k); if (v === undefined) own.set(k, v = this.fineReady(tx, tz)); return v; };
     if (cut) gl.uniform2f(u.uLodO, px, pz);
     const ly = this.layer | 0;   // 0 — everything; 1 — the sharp near layer (exact voxels and the 0.4 m level); 2 — the far layer (see FarLayer)
+    const OE = this._ownE || (this._ownE = { has: (k, tx, tz) => { const l = this.lods[k].get(ckey(tx, tz)); return l ? l.f ? 2 : 1 : 0; }, R: k => this.lodR(k), no: () => false, o: [0, 0, 0, 0] });
+    OE.fine = coarse ? OE.no : fine; OE.px = px; OE.pz = pz; OE.top = this.lodTop(); OE.far = ly === 2; OE.farM = this.farM || 0; OE.ex = !coarse && this.inf;
+    const oc = this._oc = cut && OE.ex && u.uOwn != null && this.ownBind();   // the built columns are cut out of every far tile drawn from here on
     Perf.tag = 1;   // whose the draws are, by level of detail (Perf.levels, 98_perf.js): 1 the exact voxels, 2 + k the far level k
     if (!coarse && ly !== 2) for (const g of this.groups.values()) {
       const n = pass ? g.nt : g.no; if (!n || !cam.boxVisible(g.x0, g.y0, g.z0, g.x1, g.y1, g.z1)) continue;
-      const tx = Math.floor(g.x0 / TILE), tz = Math.floor(g.z0 / TILE);
-      if (this.inf && !fine(tx, tz) && l0.has(ckey(tx, tz))) continue;
+      const c = this.inf ? Own.near(OE, g.x0, g.z0, g.x1, g.z1) : 1e9; if (c < 0) continue;
       if (this.keepT && Math.hypot(Math.max(g.x0 - px, 0, px - g.x1), Math.max(g.z0 - pz, 0, pz - g.z1)) > r1) continue;   // the kept columns around the player, far from the focus of the map: the far levels own that place
-      if (cut) {
-        const c = Math.hypot(Math.max(px - g.x0, g.x1 - px), Math.max(pz - g.z0, g.z1 - pz)) > r1 * .94 && l1.has(ckey(Math.floor(g.x0 / s1), Math.floor(g.z0 / s1))) ? r1 : 1e9;
-        if (c < 1e9 && Math.hypot(Math.max(g.x0 - px, 0, px - g.x1), Math.max(g.z0 - pz, 0, pz - g.z1)) > r1 * 1.06) continue;
-        if (c !== cu) gl.uniform2f(u.uLod, 0, cu = c);
-      }
+      if (cut && c !== cu) gl.uniform2f(u.uLod, 0, cu = c);
       if (tk && !cam.take(n)) continue;
       gl.uniformMatrix4fv(u.uModel, false, g.M); g.mesh.draw(pass ? g.no : 0, n);
     }
     if (cut && cu !== 1e9) gl.uniform2f(u.uLod, 0, 1e9);
     if (Render.ug) { gl.uniformMatrix4fv(u.uModel, false, M_BLOCK); Perf.tag = 0; return; }   // under a town (35_under.js): the exact voxels only; a far level is a surface, seen through the end of a tunnel
-    // Beyond the curved horizon: the surface never lies below the water level, so seen from the eye it rises to a highest
-    // angle aH at the distance dH and then sinks. A far tile whose top stays below that line is hidden behind the horizon.
-    const E = cam.eye[1], bk = cam.bk, bw = cam.bw, g = WL0 - 1; let dH = 1e9, aH = 0;
-    if (bk > 0 && E > g && Math.abs(cam.bx - px) < 1 && Math.abs(cam.bz - pz) < 1) { dH = Math.sqrt(bw * bw + (E - g) / bk); aH = (g - E - bk * (dH - bw) * (dH - bw)) / dH; if (dH > this.farR() * .9) dH = 1e9; }
+    // Beyond the curved horizon a far tile is hidden by the globe itself (Horizon, 19_horizon.js: the same law cuts every pixel
+    // and every box of Camera.boxVisible); here the tiles it takes are counted (this.hid).
+    const ex = cam.eye[0], ez = cam.eye[2];
     const far = l => {
-      const dx = Math.max(l.x0 - px, 0, px - l.x1), dz = Math.max(l.z0 - pz, 0, pz - l.z1), d2 = dx * dx + dz * dz;
-      if (d2 > R * R) return true; if (d2 < dH * dH) return false;
-      const d = Math.sqrt(d2), num = l.y1 - bk * (d - bw) * (d - bw) - E;
-      if (num / (num > 0 ? d : d + Math.hypot(l.x1 - l.x0, l.z1 - l.z0)) < aH) { this.hid++; return true; }
+      const dx = Math.max(l.x0 - px, 0, px - l.x1), dz = Math.max(l.z0 - pz, 0, pz - l.z1);
+      if (dx * dx + dz * dz > R * R) return true;
+      const d = Math.hypot(Math.max(l.x0 - ex, 0, ex - l.x1), Math.max(l.z0 - ez, 0, ez - l.z1));
+      if (cam.bk > 0 && Horizon.box(cam, d, d + Math.hypot(l.x1 - l.x0, l.z1 - l.z0), l.y1)) { this.hid++; return true; }
       return false;
     };
     if (!pass) this.hid = 0;
@@ -2514,35 +2588,20 @@ class Land {
     // per quarter of a tile: where the finer tile exists, it owns everything nearer than the border and the coarse tile is
     // cut there; where it is not built yet, the coarse tile owns that quarter whole. So there is never a hole and never
     // two levels in one place. (A shadow map has no such cut in its shader: there a tile is left out when it lies outside its ring.)
-    if (this.lodU) { this.drawU(cam, pass, cut, coarse, tk, far, fine, ly); if (cut) gl.uniform2f(u.uLod, 0, 1e9); gl.uniformMatrix4fv(u.uModel, false, M_BLOCK); Perf.tag = 0; return; }
-    const top = this.lodTop();
+    if (this.lodU) { if (oc) gl.uniform4f(u.uOwn, 1e9, 0, OWN_N * 8 - 32, OWN_N - 1); this.drawU(cam, pass, cut, coarse, tk, far, fine, ly); if (oc) gl.uniform4f(u.uOwn, 0, 0, 0, 0); if (cut) gl.uniform2f(u.uLod, 0, 1e9); gl.uniformMatrix4fv(u.uModel, false, M_BLOCK); Perf.tag = 0; return; }
     for (let k = ly === 2 ? 1 : 0; k < (ly === 1 ? 1 : LODN); k++) {
       const m = this.lods[k]; if (!m.size) continue;
       Perf.tag = 2 + k;
-      const size = LODT * (2 << k), half = size / 2, rin = this.lodR(k), rout = this.lodR(k + 1), dn = k ? this.lods[k - 1] : null, up = k < top ? this.lods[k + 1] : null;
+      const size = LODT * (2 << k), half = size / 2, o = OE.o;
       for (const l of m.values()) {
         const n = pass ? l.nt : l.no; if (!n) continue;
-        const d0 = Math.hypot(Math.max(l.x0 - px, 0, px - l.x1), Math.max(l.z0 - pz, 0, pz - l.z1));
-        const co = !!up && up.has(ckey(Math.floor(l.x0 / (size * 2)), Math.floor(l.z0 / (size * 2))));
-        if ((co && d0 > rout * 1.06) || far(l) || !cam.boxVisible(l.x0, l.y0, l.z0, l.x1, l.y1, l.z1)) continue;
-        let cin = 0, mask = 0;
-        if (!k) { if (!coarse && fine(l.x0 / TILE, l.z0 / TILE)) continue; }
-        else {
-          for (let j = 0; j < 4; j++) {
-            const x0 = l.x0 + (j & 1) * half, z0 = l.z0 + (j >> 1) * half;
-            if (Math.hypot(Math.max(x0 - px, 0, px - x0 - half), Math.max(z0 - pz, 0, pz - z0 - half)) > rin * 1.06 || dn.has(ckey(x0 / half, z0 / half)) || (k === 1 && !coarse && fine(x0 / TILE, z0 / TILE))) mask |= 1 << j;
-          }
-          // in the far layer the 0.8 m level starts under the near one with no dither: the two are drawn at different resolutions,
-          // so their dithers would not interleave. It reaches in past the farthest pixel of the finer side (5% of dither) and two
-          // coarse pixels more, and the depth test keeps the nearer surface where both are
-          if (mask) cin = ly === 2 && k === 1 ? -rin * (.95 - (this.farM || 0)) : rin;
-          if (mask === 15 && Math.hypot(Math.max(px - l.x0, l.x1 - px), Math.max(pz - l.z0, l.z1 - pz)) < Math.abs(cin) * (cin < 0 ? 1 : .94)) continue;
-        }
+        if (far(l) || !cam.boxVisible(l.x0, l.y0, l.z0, l.x1, l.y1, l.z1) || !Own.tile(OE, k, l.x0, l.z0, size, o)) continue;
         if (tk && !cam.take(n)) continue;
-        if (cut) { gl.uniform2f(u.uLod, cin, co ? rout : 1e9); gl.uniform3f(u.uLodQ, l.x0 + half, l.z0 + half, mask); }
+        if (cut) { gl.uniform2f(u.uLod, o[0], o[1]); gl.uniform3f(u.uLodQ, l.x0 + half, l.z0 + half, o[2]); if (oc) gl.uniform4f(u.uOwn, o[3], 0, OWN_N * 8 - 32, OWN_N - 1); }
         gl.uniformMatrix4fv(u.uModel, false, l.M); l.mesh.draw(pass ? l.no : 0, n);
       }
     }
+    if (oc) gl.uniform4f(u.uOwn, 0, 0, 0, 0);
     if (cut) gl.uniform2f(u.uLod, 0, 1e9);
     gl.uniformMatrix4fv(u.uModel, false, M_BLOCK); Perf.tag = 0;
   }
@@ -2602,7 +2661,7 @@ class Land {
     if (Core.land === this) { Core.land = null; Core.palN = 0; } if (MeshW.land === this) { MeshW.land = null; MeshW.palN = 0; }
     for (const g of this.groups.values()) g.mesh.free(); for (const m of this.lods) { for (const l of m.values()) l.mesh.free(); m.clear(); } for (const b of this.fb.values()) b.mesh.free();
     for (const c of this.cols.values()) this.cfree(c);
-    this.groups.clear(); this.fb.clear(); this.cols.clear(); if (this.lv) { this.lv.free(); this.lv = null; Mem.setTex('lv', 0); }
+    this.groups.clear(); this.fb.clear(); this.cols.clear(); if (this.ownT) { gl.deleteTexture(this.ownT); this.ownT = null; Mem.setTex('own', 0); } this.ownB = null; if (this.lv) { this.lv.free(); this.lv = null; Mem.setTex('lv', 0); }
   }
 }
 Land.prototype.bid = World.prototype.bid;

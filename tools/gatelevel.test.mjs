@@ -15,9 +15,11 @@ import { GW } from './genv.mjs';
 const W = await game(), gw = +(process.env.GW || GW), N = +process.env.SEEDS || 10, V = process.env.V, TOL = 1, R = 5000;
 // seed 3418645655 town: the roads e2147581953:2147647489 and e2147581953:2147647491 fly over the railway ln2147516416 beside town
 // Puerto Lucía and come in 19 and 15 cells above it (one road, 10 cells, before the stations took their places of world version 97)
+// (seed 880612074 river+mount is a world named here: the only road of the village of Akurnes, on a shelf 116 cells over its neighbour,
+// came in 66 cells under the village until a road was as long as its climb, RD_CLIMB_GW)
 const KNOWN = 2;
 const SITES = [['town', 'mount'], ['town'], ['river'], ['town', 'lake'], ['mount'], ['town', 'sea'], ['forest'], ['town', 'river'], ['lake', 'forest'], ['river', 'mount']];
-const list = process.env.SEED ? [[+process.env.SEED, (process.env.SITE || 'town+mount').split('+')]] : [[20261129, ['town', 'mount']], ...seeds(N - 1, 211).map((s, i) => [s, SITES[(i + 1) % SITES.length]])];
+const list = process.env.SEED ? [[+process.env.SEED, (process.env.SITE || 'town+mount').split('+')]] : [[20261129, ['town', 'mount']], ...seeds(N - 1, 211).map((s, i) => [s, SITES[(i + 1) % SITES.length]]), [880612074, ['river', 'mount']]];
 let bad = 0, gates = 0, off = 0; const lines = [], fail = m => { bad++; console.log('✗ ' + m); }, KIND = ['village', 'town', 'city'];
 for (const [seed, site] of list) {
   let K; try { K = world(W, seed, { spec: { site, gw } }); } catch (e) { fail(`seed ${seed} ${JSON.stringify(site)}: the world threw ${e.message}`); continue; }

@@ -71,7 +71,7 @@ their shadows 90 draws for 9% of the triangles, all shadow passes 56 draws / 16%
 | 7 | `Town.update` reads the ground and blocks per body | 5.3 ms a frame in drive | in place: tops of columns and a dense index | |
 | 8 | one draw call per moving body | 90 of 209 draws for 9% of the triangles; 0.7 ms a frame of binding | the card: instancing, one buffer of matrices | draws −40% |
 | 9 | the minimap and the big map sample the land point by point | `BigMap.focus` 21 ms a frame, `Minimap.sample` 0.44 | the card: an ortho picture drawn from the far tiles | map mean −50% |
-| 10 | answers of workers are copied | 0.6–0.7 s per 12 s | transfer of the buffers | |
+| 10 | messages between threads | 0.6–0.7 s per 12 s | done in part (build 580): the buffers were handed over already, the price was the count of messages; chunks go to the mesher in packs, far tiles are stored by the worker that built them (docs/ARCHITECTURE.md, "What crosses between threads"). Left: 4,100 asks of a column per 12 s of a ride, about 20–50 µs each, which a pack does not help | drive −3%, flight −2% of the page's time |
 | 11 | a worker is a whole copy of the game | 35 MB each | a bundle of the generator alone | −60 MB with three workers |
 
 **An iPhone** (Anton's, build 548: `?perf=gpu` with the card waited for before the clock, quality 4, a picture of 660×1194, noise
@@ -96,7 +96,7 @@ The page's side, `drive` (45.8 fps; CPU of a frame p50 10, p95 26, max 234 ms; q
 |---|---|---|---|---|
 | 1 | `Land.lightTick` | 3.3 ms a frame of a budget of 1, p95 14; in 7 of the 10 longest frames; 13.7 MB of texture a relight (140 MB/s of uploads) | row 2 (the tree of the world) | the algorithm, then the card |
 | 2 | a per-frame system asks the generator | `Folk.update` 208 ms, `Train.update` 88, `Plane.update` 77 (cold), `Aqua.update` 15 to 29 | row 1 | the next kinds of `Facts`, `Folk` first |
-| 3 | `Sea.tick` | 2.2 ms a frame, one frame of 68 | open | to be profiled |
+| 3 | `Sea.tick` | 2.2 ms a frame, one frame of 68 (521 ms on a new land, build 579) | done: the depth field comes in blocks from a worker (`Facts` 'sea') | `tools/seafill.test.mjs` |
 | 4 | `Navi.tick`, `Navi.step` | 147 ms once at the start, 42 to 76 on the way | open | the search out of the frame |
 | 5 | `Land.meshChunk`, `Land.lodData` | 1.1 ms a frame of a budget of 1; 16 to 17 ms on the main thread | open | |
 | 6 | `Mem.step` | 18 ms in one frame | the memory work | |
