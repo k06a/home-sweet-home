@@ -217,7 +217,11 @@
 //   a bridge keeps the clear way of every other road (35_span.js SP_WAY_GW): no hanger, tower, truss or wall of a bridge stands in the
 //   carriageway of another road or over a footpath, and a span that another road joins at its level is a plain one
 //   a tunnel begins outside the junction of its road (35_tunnel.js TN_JUNC_GW): no mouth of a tunnel inside a roundabout under a mountain
-const GENV = { gh: 11, gl: 11, gw: 116 };
+// gh 12, gw 117: balconies by one law for every house (36_detail.js BALC_GH, BALC_GW; Detail.balcony): a small one is a rail before a
+//   French window, a large one a deck at the level of the floor with a guard 1.2 m high, a door cut through the wall and room to sit;
+//   the houses on lots, the villas and the buildings of settlements get both kinds (the facades of towns draw none of their own:
+//   Detail.balcs), a deck never hangs over a carriageway
+const GENV = { gh: 12, gl: 11, gw: 117 };
 // the oldest numbers this build still makes: every gate at or below them is collapsed (raise all three together, see THE FLOOR above)
 const GFLOOR = { gh: 9, gl: 8, gw: 60 };
 const Seed = {
