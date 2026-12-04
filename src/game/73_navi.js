@@ -119,10 +119,47 @@ const Navi = {
     // not reached. A town that cannot be crossed: through its middle, as it was. The last stretch of the way (to a point no vehicle of
     // this class gets to): as near to it as the search came, where the car stops. Any other: the straight piece
     if (!P) { g.pts = g.s ? [g.a, [g.s.x, g.s.z], g.b] : S && g.b === J.b && S.out.length > 2 ? S.out : [g.a, g.b]; J.miss = (J.miss || 0) + 1; return true; }
-    if (P[P.length - 1] !== g.b) P.push(g.b); g.pts = P;
-    let n = 0; for (let i = 1; i < P.length; i++) n += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    if (P[P.length - 1] !== g.b) P.push(g.b); g.pts = this.onRoad(w.T, P);   // (what it runs along a road is the road's, with its lane)
+    let n = 0; for (let i = 1, Q = g.pts; i < Q.length; i++) n += Math.hypot(Q[i][0] - Q[i - 1][0], Q[i][1] - Q[i - 1][1]);
     if (g.a === J.a && !g.s) J.oa = J.bare ? 0 : n; if (g.b === J.b && !g.s) J.ob = J.bare ? 0 : n;   // how far the ends are off the roads, along the way taken
     return true;
+  },
+  // the lane of a road for a point of a way on its axis: the kerb lane, as Town.rdPath drives it
+  rln(r) { const C = RD_CLS[r.cls]; return !C ? NAVI_LANE : C.md ? C.md + 1.4 + (C.w - 4 - C.md) / C.ln * (C.ln - .5) : C.w * .5; },
+  // A stretch off the roads that runs along a road hands that run back to the road. The search over the land (off*) takes the paved cells
+  // of a road where they go its way, on whichever side of it they lie, and its points carry no lane: the last stretch of a way to a place
+  // on open land ran on along a two-way road for 76 cells, drifting over the oncoming lane to the far edge, before it left
+  // (tools/keepright.test.mjs, seed 20261140 at 2711,106). Here every run of the line P that follows one road of the network for two of
+  // its points or more (the land names the road under a point and the place along it: T.rdr, T.rdt) is replaced by the points of that
+  // road with its lane, as build lays the legs along the network, so Navi.lane puts the car on its right-hand side; where the line comes
+  // onto the road and where it leaves it stay its own points. A line that only crosses a road is returned as it is. (tools/onroad.test.mjs)
+  onRoad(T, P) {
+    const n = P.length; if (n < 2 || !Roads.ok(T)) return P;
+    const S = [];
+    for (let i = 0; i + 1 < n; i++) {
+      const a = P[i], b = P[i + 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.ceil(d / 4));
+      for (let k = i ? 1 : 0; k <= m; k++) {
+        const x = a[0] + (b[0] - a[0]) * k / m, z = a[1] + (b[1] - a[1]) * k / m; T.at(x, z);
+        const r = T.rd && T.rd !== 5 && T.rdr && !T.rdr.rail ? T.rdr : null; S.push({ x, z, i, k: k === m ? 2 : k ? 1 : 0, r, f: r ? T.rdt / RD_STEP : 0 });
+      }
+    }
+    let out = null, from = 0;   // (from: the first point of P not written yet)
+    for (let a = 0; a < S.length;) {
+      const r = S[a].r; let b = a; while (b + 1 < S.length && S[b + 1].r === r) b++;
+      const A = S[a], B = S[b], df = B.f - A.f, up = df > 0; let len = 0, bk = 0; for (let q = a + 1; q <= b; q++) { len += Math.hypot(S[q].x - S[q - 1].x, S[q].z - S[q - 1].z); const d = (S[q].f - S[q - 1].f) * (up ? 1 : -1); if (d < 0) bk -= d; }   // (bk: how far it goes back along the road on the way, in points: a turn of a few cells where it joins is no way back)
+      const i0 = up ? Math.ceil(A.f + .3) : Math.floor(A.f - .3), i1 = up ? Math.floor(B.f - .3) : Math.ceil(B.f + .3);
+      if (r && bk <= .5 && Math.abs(df) >= 2 && len <= Math.abs(df) * RD_STEP * 1.6 && (up ? i0 <= i1 : i0 >= i1)) {
+        if (!out) out = []; const l = this.rln(r);
+        // the points of P before the run, the point where the line comes onto the road, the road, the point where it leaves
+        const ja = A.k === 2 ? A.i + 1 : A.i, jb = B.k === 0 ? B.i : B.k === 2 ? B.i + 1 : -1;   // (the points of P the two samples stand on; -1: inside a piece)
+        for (let q = from; q <= ja; q++) out.push(P[q]); if (A.k === 1) out.push([A.x, A.z]);
+        for (let i = i0; up ? i <= i1 : i >= i1; i += up ? 1 : -1) out.push([r.px[i], r.pz[i], l]);
+        if (jb < 0) { out.push([B.x, B.z]); from = B.i + 1; } else from = jb;
+      }
+      a = b + 1;
+    }
+    if (!out) return P; for (let q = from; q < n; q++) out.push(P[q]);
+    return out;
   },
   // A car's way (g.pts: the whole line) through a banned circle: the way was found as if the places were open (J.lax: no road goes round), or
   // the search never asked (both ends on one road, the piece that joins two legs). Its points inside a circle and a margin either side are
@@ -146,7 +183,7 @@ const Navi = {
   build(T, J, last) {
     const L = [], A = J.A, B = J.B; let cur = [], open = null;
     const flush = () => { if (cur.length) L.push({ pts: cur }); cur = []; };
-    const ln = r => { const C = RD_CLS[r.cls]; return !C ? NAVI_LANE : C.md ? C.md + 1.4 + (C.w - 4 - C.md) / C.ln * (C.ln - .5) : C.w * .5; };   // the kerb lane, as Town.rdPath drives it
+    const ln = r => this.rln(r);
     // (a road that leaves a greater one at a fork, 35_roads.js fork: its end in the settlement is the greater road from the fork on)
     const fork = (r, i, out) => { const e = i < .5 ? 0 : i > r.n - 1.5 ? 1 : -1, f = e >= 0 && r.fk && r.fk[e]; if (!f) return null; const G = f.r, g = f.st ? G.n - 1 : 0, l = ln(G), seg = []; for (let k = f.k; k !== g; k += g > f.k ? 1 : -1) seg.push([G.px[k], G.pz[k], l]); seg.push([G.px[g], G.pz[g], l]); if (!out) seg.reverse(); isl(G); return seg; };
     const part = (r, i0, i1) => { const a = Math.min(i0, i1), b = Math.max(i0, i1), l = ln(r); let seg = []; for (let i = Math.ceil(a); i <= Math.floor(b); i++) seg.push([r.px[i], r.pz[i], l]); if (i0 > i1) seg.reverse(); isl(r);
@@ -222,7 +259,13 @@ const Navi = {
     if (P._tg !== undefined) return P._tg;
     if (!P.sg || !P.sg.length || typeof Urban === 'undefined') return P._tg = null;
     const m = P.m, S = P.S, ok = v => v === SM.ROAD || v === SM.LINE || v === SM.PATH || v === SM.PLAZA, at = (x, z) => { const i = Math.round(x - P.ox), j = Math.round(z - P.oz); return i < 0 || j < 0 || i >= S || j >= S ? 0 : m[j * S + i]; };
-    const G = Urban.keep(P, Urban.ave(P, P.sg.map(g => [g[0] + P.ox, g[1] + P.oz, g[2] + P.ox, g[3] + P.oz, g[4], g[7]])), ok);   // g[7]: the profile of a street with lanes (Street)
+    const rd = P.sg.map(g => [g[0] + P.ox, g[1] + P.oz, g[2] + P.ox, g[3] + P.oz, g[4], g[7]]);   // g[7]: the profile of a street with lanes (Street)
+    // The lanes of an estate laid as paths (a dacha partnership, allotments, a kampong: Estate paints them, they are no street pieces of
+    // the plan) are ways of the settlement like its streets. Without them a place deep in a large estate had no way: further than the
+    // search of Navi.near from any street, the way crossed the settlement through its middle, over the plots and the fence (seed
+    // 20261139, village Akurnes, from 1143,-960), and a way to a plot was searched on the mask from the street on (seed 123456, Kai Kai)
+    for (const e of P.est || []) for (const l of e.lanes) if (l[2]) rd.push([l[0][0], l[0][1], l[1][0], l[1][1], l[2], undefined]);
+    const G = Urban.keep(P, Urban.ave(P, rd), ok);
     if (!G.length) return P._tg = null;
     const { N, E } = Urban.graph(G), cx = P.ox + (S >> 1), cz = P.oz + (S >> 1);
     const vil = kind === 0, drv = v => this.drv(v, vil, P.sqp);

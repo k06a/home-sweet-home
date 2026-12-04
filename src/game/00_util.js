@@ -67,6 +67,18 @@ function RNG(seed) {
 const hex2rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const rgb2hex = (r, g, b) => '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
 
+// Can a finger move what is under it? True when the touched element or anything it stands in really scrolls right now: its overflow
+// lets it (auto or scroll, along either axis) and it holds more than it shows; a field of text counts too (the caret and the
+// selection follow the finger). The page stops every other touch move (99_main.js) so that the game, not the browser, has the
+// gesture. Asked of the element and never of a list of panels: a panel that overflows scrolls with no line of its own anywhere.
+function scrollsAt(t, cs = getComputedStyle) {
+  for (let e = t; e && e.nodeType === 1; e = e.parentElement) {
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) return true;
+    const s = cs(e), can = v => v === 'auto' || v === 'scroll';
+    if (can(s.overflowY) && e.scrollHeight > e.clientHeight + 1 || can(s.overflowX) && e.scrollWidth > e.clientWidth + 1) return true;
+  }
+  return false;
+}
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -258,7 +270,7 @@ const Mem = {
   // own sum when asked (LodPool.ask), and tools/leak.test.mjs holds the count against what the browser says. js and wk do not steer the
   // quality (a constant in the sum would only blunt over()); they bound the caches (LodPool.renew), stand in the Memory row of the menu
   // and go into the log, so a report of a page that died names who was big.
-  parts: [], jsv: {}, js: 0, jsN: 0, wk: 0, wks: [],
+  parts: [], jsv: {}, js: 0, jsN: 0, jsT: -1e9, round: 5000, wk: 0, wks: [],
   reg(name, fn, every = 0) { this.parts.push([name, fn, every * 1000, -1e9]); },   // every: a part that walks much is weighed no more often than that, seconds
   // the log keeps the whole picture once a minute and whenever it has grown by a tenth: the last such line of a page that died says
   // what it held (the game's sum of its budget, JavaScript by part, the workers)
@@ -266,18 +278,25 @@ const Mem = {
     const all = this.mb() + (this.js + this.wk) / 1048576; if (t - (this.noteT || 0) < 60000 && all < (this.noteV || 0) * 1.1) return; this.noteT = t; this.noteV = all;
     Log.add('mem', `game ${Math.round(this.mb())}/${Math.round(this.budget)} js ${Math.round(this.js / 1048576)} (${this.heavy(4).join(', ')}) workers ${Math.round(this.wk / 1048576)}${typeof LodPool !== 'undefined' && LodPool.ws ? ' ×' + LodPool.ws.length + (LodPool.ws[0] && LodPool.ws[0].mtop ? ' (' + LodPool.ws[0].mtop.slice(0, 3).join(', ') + ')' : '') : ''}`);
   },
-  // One part a call (the page: one a frame, so no frame pays for the whole count; a worker counts all of them when it is asked). A
-  // part that walks much is a generator: it yields every few hundred things, and a call gives it MEM_SLICE ms and comes back to it
-  // the next frame (a walk of the terrain's records took 18 ms of one frame on a phone). force: to the end, now.
-  step(force) {
-    const P = this.parts; if (!P.length) return; const p = P[this.jsN % P.length], t = now(); let v = 0;
+  // The page calls this every frame, and the count keeps a pace of its own: its readers (the Memory row of the menu, the line of the
+  // log) read once in five seconds, so a round over all the parts takes `round` ms, one part at a time (no frame pays for the whole
+  // count, and a frame between two parts pays one comparison). The first round goes a part a frame: the count is whole right after a
+  // start. Weighed a part a frame, the parts that walk what they weigh (lots, tiles, plans) were 1-6% of the frame's work and megabytes
+  // of garbage a second (tools/memcount.test.mjs). A worker counts all of them when it is asked (all). A part that walks much is a generator
+  // (Mem.weighG): it gets MEM_SLICE ms of a frame and is come back to the next frame, so the walk of the terrain's records, 18 ms on a
+  // phone, is no longer one frame's to pay.
+  step(force, t = now()) {
+    const P = this.parts; if (!P.length) return; const p = P[this.jsN % P.length], k = p[0]; let v = 0;
     try {
-      if (!p[4]) { if (!force && t - p[3] < p[2]) { this.jsN++; return; } p[3] = t; v = p[1](); if (v && typeof v.next === 'function') p[4] = v; }
-      if (p[4]) { let r; do r = p[4].next(); while (!r.done && (force || now() - t < MEM_SLICE)); if (!r.done) return; p[4] = null; v = r.value; }
+      if (!p[4]) {
+        if (!force) { if (this.jsN >= P.length && t - this.jsT < this.round / P.length) return; this.jsT = t; if (t - p[3] < p[2]) { this.jsN++; return; } }
+        p[3] = t; v = p[1](); if (v && typeof v.next === 'function') p[4] = v;
+      }
+      if (p[4]) { const t0 = now(); let r; do r = p[4].next(); while (!r.done && (force || now() - t0 < MEM_SLICE)); if (!r.done) return; p[4] = null; v = r.value; }
     } catch (e) { p[4] = null; v = 0; }
-    v = +v || 0; const k = p[0]; this.js += v - (this.jsv[k] || 0); this.jsv[k] = v; this.jsN++;
+    v = +v || 0; this.js += v - (this.jsv[k] || 0); this.jsv[k] = v; this.jsN++;
   },
-  all() { const n = this.jsN + this.parts.length; while (this.jsN < n) this.step(true); return this.js; },
+  all() { for (let i = 0, n = this.jsN + this.parts.length; this.jsN < n && i < 1e6; i++) this.step(true); return this.js; },
   // for a test or a hunt: the terrain's count key by key, KB (the biggest)
   dbg() { const o = []; for (const L of this.lands()) for (const k of Object.keys(L.T)) { const v = Math.round(this.est({ [k]: L.T[k] }, 3) / 1024); if (v > 200) o.push([k, v]); } return o.sort((a, b) => b[1] - a[1]).slice(0, 14).map(e => e.join(' ')).join(', '); },
   heavy(n) { return Object.entries(this.jsv).filter(e => e[1] >= 524288).sort((a, b) => b[1] - a[1]).slice(0, n).map(e => e[0] + ' ' + Math.round(e[1] / 1048576)); },

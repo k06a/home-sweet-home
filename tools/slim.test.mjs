@@ -1,7 +1,6 @@
 // What the picture costs in memory on a phone: node tools/slim.test.mjs   (needs a built index.html)
 // Rule (docs/ARCHITECTURE.md, "A buffer is as large as what it shows"): the canvas holds the game's pixels and the browser stretches
-// them; the window of light is the size the device's budget takes and reaches as far from the player as the large one; the horizon
-// texture has a layer for every level in use and no more; the count of what JavaScript holds takes a slice of a frame at a time.
+// them; the window of light is the size the device's budget takes and reaches as far from the player as the large one; the count of what JavaScript holds takes a slice of a frame at a time.
 import './chrome.mjs';
 import assert from 'node:assert';
 import path from 'node:path';
@@ -24,7 +23,7 @@ try {
   const until = async (js, what, s = 300) => { for (let i = 0; i < s * 2; i++) { if (await page.evaluate(js).catch(() => false)) return; await sleep(500); } throw new Error('timed out: ' + what); };
   const ev = js => page.evaluate(js);
   await until('typeof G !== "undefined" && G.Lib.done && G.Lib.loaded >= G.Lib.total', 'the library');
-  await ev(`G.UIStart.setSeed(20261129); G.Game.play(); 1`); await until('!!G.Walk.w && G.Walk.w.inf && !!G.Walk.w.lv && !!G.Walk.w.lv.tex && !!G.RayFar.tex', 'the world with its light and horizon'); await sleep(1500);
+  await ev(`G.UIStart.setSeed(20261129); G.Game.play(); 1`); await until('!!G.Walk.w && G.Walk.w.inf && !!G.Walk.w.lv && !!G.Walk.w.lv.tex', 'the world with its light'); await sleep(1500);
 
   // ----- the canvas: the game's pixels, stretched by the browser -----
   const cv = () => ev(`(() => { const c = document.getElementById('c'), r = c.getBoundingClientRect(), R = G.Render; return { w: c.width, h: c.height, rw: R.rt.w, rh: R.rt.h, k: R.rt.k, ck: R.rt.ck, dpr: R.dpr, l: r.left, b: innerHeight - r.bottom, cw: r.width, ch: r.height, iw: innerWidth, ih: innerHeight, rt: G.Mem.texs.rt, ir: getComputedStyle(c).imageRendering }; })()`);
@@ -60,33 +59,6 @@ try {
     return out; })()`);
   ok(mg.small.min >= 32 && mg.big.min >= 32, `the light reaches 32 cells from the player at the least in either window (large ${mg.big.min.toFixed(1)}, small ${mg.small.min.toFixed(1)})`);
   ok(mg.small.flips <= 1 && mg.big.flips <= 1, 'a step to and fro makes no new window');
-
-  // ----- the horizon: a layer for every level in use -----
-  const ray = () => ev(`(() => { const R = G.RayFar, w = G.Walk.w; return { nl: R.nl, want: R.want(w), top: w.lodTop(), rs: R.rs, tex: G.Mem.texs.ray, n3: w.lods[G.RAYK].size, max: G.LODN - G.RAYK, c: G.RAYC }; })()`);
-  // (a sum of a layer of the texture, read back from the card)
-  await ev(`window.SUM = l => { const R = G.RayFar, gl = document.getElementById('c').getContext('webgl2'), rd = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), fb = gl.createFramebuffer(), px = new Uint8Array(R.rs * R.rs * 4);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb); gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, R.tex, 0, l); gl.readPixels(0, 0, R.rs, R.rs, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rd); gl.deleteFramebuffer(fb); let s = 0, nz = 0; for (let i = 0; i < px.length; i++) { s = (s * 31 + px[i]) | 0; if (px[i]) nz++; } return [s, nz]; }; 1`);
-  const sum = l => ev(`SUM(${l})`);
-  await until(`G.Walk.w.lods[G.RAYK].size > 20`, "the first level of the horizon", 240); await sleep(3000);
-  const r0 = await ray();
-  ok(r0.nl === r0.want && r0.nl === r0.top - 2 && r0.nl < r0.max, `on the ground the view ends at level ${r0.top}: ${r0.nl} of ${r0.max} layers`);
-  ok(r0.tex === r0.rs * r0.rs * (r0.c + r0.nl) * 4, `the texture is counted at its layers (${(r0.tex / 1048576).toFixed(1)} MB of ${(r0.rs * r0.rs * (r0.c + r0.max) * 4 / 1048576).toFixed(1)})`);
-  // the view reaches further (high in the air): the next level gets its layer at once, what was there stays, nothing is asked again
-  const g = await ev(`(() => { const R = G.RayFar, w = G.Walk.w, c = G.RAYC, nl = R.nl, s0 = [SUM(0), SUM(c)], n0 = w.lods[G.RAYK].size; R.layers(w, nl + 2); return { s0, s1: [SUM(0), SUM(c), SUM(c + nl)], n0, n1: w.lods[G.RAYK].size }; })()`);
-  const s0 = g.s0, s1 = g.s1, r1 = await ray(); r1.n3 = g.n1; r0.n3 = g.n0;
-  ok(s0[1][1] > 1000, 'the first level lies in its layer, after the coarse twins');
-  ok(r1.nl === r0.nl + 2 && r1.tex === r1.rs * r1.rs * (r1.c + r1.nl) * 4, `two more levels: ${r1.nl} layers, counted`);
-  ok(s1[0][0] === s0[0][0] && s1[1][0] === s0[1][0] && r1.n3 === r0.n3, 'the layers that were there are copied as they were, their tiles kept');
-  ok(s1[2][1] === 0, 'a new layer is empty');
-  // a tile of a level beyond the layers there are makes its layer by itself
-  ok(await ev(`(() => { const R = G.RayFar, w = G.Walk.w, nl = R.nl, k = G.RAYK + nl, d = { buf: new Uint8Array(32 * 32 * 8).fill(7).buffer, x0: 0, z0: 0, x1: 1, z1: 1 }; const t = R.put(w, k, 0, 0, d); const grew = R.nl === nl + 1; t.mesh.free(); return grew; })()`), 'a tile of a level without a layer gets one');
-  // out of use for the wait: the layers are given back, with the tiles of their levels
-  await ev(`G.RayFar.low = 1500; 1`);
-  await until(`G.RayFar.nl === G.RayFar.want(G.Walk.w)`, 'the layers given back', 30); const r2 = await ray(), s2 = await sum(r0.c);
-  ok(r2.nl === r0.nl && r2.tex === r0.tex, `levels out of use give their layers back (${r2.nl})`);
-  ok(s2[1] > 1000, 'the level in use is still there');
-  ok(await ev(`G.RayFar.on && !G.RayFar.dead`), 'the horizon is alive');
 
   // ----- the count of what JavaScript holds: a slice of a frame at a time -----
   const st = await ev(`(() => { const M = G.Mem, big = []; for (let i = 0; i < 3000; i++) { const a = []; for (let j = 0; j < 60; j++) a.push({ a: j, b: [j, j + 1], c: new Uint8Array(100) }); big.push(a); }

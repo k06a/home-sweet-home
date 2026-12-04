@@ -87,7 +87,6 @@ const Grass = {
   // ---- a record against its column: the first time it finds the ground and the plants over it, then it shows its age there ----
   show(r, T) {
     const L = this.L; if (!L) return false; const c = L.cols.get(r.ck); if (!c) { r.ap = 0; if (!r.keep) this.drop(r); return false; }   // rolled here where the land is not loaded: nobody sees it
-    if (c.z) L.thaw(c);
     if (r.tk) return Till.show(this, L, c, r, T);   // furrows, stubble, cleared snow and its banks (79_till.js)
     const o = (r.z & 15) << 4 | (r.x & 15), at = Y => L.cell(c, o, Y);
     if (!r.ap) {
@@ -105,6 +104,7 @@ const Grass = {
     const put = (Y, id) => { L.arr(c, Y >> 4)[(Y & 15) << 8 | o] = id; ch++; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; };
     for (let i = 0; i < n; i++) { const Y = r.gy + 1 + i, cur = at(Y), want = i < st ? r.ids[i] : 0; if (cur !== want && (cur === 0 || cur === r.ids[i])) put(Y, want); }
     const cur = at(r.gy), want = rut ? tg : r.g; if (cur !== want && (cur === r.g || cur === tg)) put(r.gy, want);
+    if (ch && L.twin) L.twin.touch(L);   // (written past the doors of the land: a copy of it is staged again, 79_boom.js)
     if (ch && c.mesh) for (let cz = (r.z - 1) >> 4; cz <= (r.z + 1) >> 4; cz++) for (let cx = (r.x - 1) >> 4; cx <= (r.x + 1) >> 4; cx++) { const k = ckey(cx, cz); for (let q = (y0 - 1) >> 4; q <= (y1 + 1) >> 4; q++) if (q >= 0 && q < LNCY) L.dirty.add(k * 32 + q); }
     if (st >= n && !rut) { this.drop(r); return ch > 0; }   // all back: the record is done
     r.due = r.t + (a + 1) * GRASS.grow; return ch > 0;
@@ -112,15 +112,15 @@ const Grass = {
   // a chunk of a column is about to be edited for good (Land.set / Land.clear: the player, a crash, a blast): from then on it is saved whole,
   // so the records in it put the land back as the generator made it first and are done; the edit lands on the land as it was
   lift(L, c, cy) {
-    if (L !== this.L) return; const s = this.byCol.get(c.key); if (!s) return; if (c.z) L.thaw(c);
+    if (L !== this.L) return; const s = this.byCol.get(c.key); if (!s) return;
     for (const r of [...s]) {
       if (!r.ap) continue; const y1 = r.tk ? r.gy + GRASS.up : r.gy + r.ids.length; if (r.gy >> 4 !== cy && y1 >> 4 !== cy && (r.gy - 1) >> 4 !== cy) continue;
-      this.unshow(r, c); this.drop(r); this.bare.add(r.k);
+      this.unshow(r, c); this.drop(r); this.bare.add(r.k); if (L.twin) L.twin.touch(L);   // (the plants are back in the land: a copy of it the blasts hold is staged again)
     }
   },
   // a record's column back as the generator made it (its plants up, its ground in its own colour)
   unshow(r, c) {
-    const L = this.L; if (!r.ap || !L) return; c = c || L.cols.get(r.ck); if (!c) return; if (c.z) L.thaw(c);
+    const L = this.L; if (!r.ap || !L) return; c = c || L.cols.get(r.ck); if (!c) return;
     if (r.tk) return Till.unshow(L, c, r);
     const o = (r.z & 15) << 4 | (r.x & 15), tg = this.trod(L, r.g), at = Y => L.cell(c, o, Y), put = (Y, id) => L.poke(c, o, Y, id);
     for (let i = 0; i < r.ids.length; i++) { const Y = r.gy + 1 + i; if (Y < LSY && !at(Y)) put(Y, r.ids[i]); }

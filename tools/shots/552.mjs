@@ -1,26 +1,23 @@
-// build 552: what the picture costs in memory on a phone. 1: the game on an iPhone-sized screen at three device pixels a point, the
-// canvas now the size of the game's picture and stretched by the browser (the same picture as before); 2: the Memory row of the menu;
-// 3: the three buffers before and after, MB (the game's own count, Perf.mem, a phone's profile, seed 20261129, on the ground).
-import { game, TOWN } from './lib.mjs';
-const ROWS = [['Canvas and render targets', 26.1, 5], ['Window of light', 31.3, 15], ['Ray horizon texture', 28, 12]];
-const bars = () => {
-  const W = 640, H = 70 + ROWS.length * 84, max = 34, x = v => 220 + v / max * 380;
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="system-ui,sans-serif" font-size="13"><rect width="100%" height="100%" fill="#fff"/><text x="16" y="28" font-size="16" font-weight="600">Memory of the picture on a phone, MB</text>`;
-  s += `<rect x="16" y="42" width="14" height="10" fill="#bab0ac"/><text x="36" y="52">before</text><rect x="96" y="42" width="14" height="10" fill="#4e79a7"/><text x="116" y="52">now</text>`;
-  ROWS.forEach(([n, a, b], i) => { const y = 78 + i * 84;
-    s += `<text x="16" y="${y + 30}" font-weight="600">${n}</text>`;
-    s += `<rect x="220" y="${y}" width="${x(a) - 220}" height="22" fill="#bab0ac"/><text x="${x(a) + 6}" y="${y + 16}">${a}</text>`;
-    s += `<rect x="220" y="${y + 26}" width="${x(b) - 220}" height="22" fill="#4e79a7"/><text x="${x(b) + 6}" y="${y + 42}">${b}</text>`; });
-  return s + '</svg>';
+// People and the player appear by the law of the world and the subject (Spawn.life, src/game/71_spawn.js). The pets of a new home
+// are put on its floor at the start of the world: the dog and the chickens of the yard are looked at from the ground the moment the
+// world starts. Their level is asked of the same law as every other body's: the floor of the home nearest to its level, free for them.
+import { game, TOWN, LOAD } from './lib.mjs';
+// the eye, of a few round each pet of the yard, that stands in open air and sees the most of them close by; a pet and an eye with
+// no crown over them come first (a crown between hides the yard)
+const AIM = `(()=>{ const W=G.Walk,p=W.p,w=W.w; W.night=false; W.dayT=300; G.Wx.setMode(1); if(W.tp) W.act('tp'); if(!p.fly) W.act('fly'); G.Fp.on=false;
+  const cs=G.Fauna.list.filter(c=>c.own&&c.it.id!=='pet_cat'); if(!cs.length) return 'no pets in the yard';
+  const air=(x,y,z)=>!w.solid(Math.floor(x),Math.floor(y),Math.floor(z));
+  const open=c=>{ const X=Math.floor(c.x),Z=Math.floor(c.z); for(let Y=Math.floor(c.y)+3;Y<c.y+60;Y++) if(w.solid(X,Y,Z)) return false; return true };
+  const sees=(e,c)=>{ const tx=c.x,ty=c.y+2,tz=c.z,n=Math.ceil(Math.hypot(tx-e[0],ty-e[1],tz-e[2])*2); for(let k=0;k<n-3;k++){ const t=k/n; if(!air(e[0]+(tx-e[0])*t,e[1]+(ty-e[1])*t,e[2]+(tz-e[2])*t)) return false; } return true };
+  let e=null,n=0,t=null; for(const c of cs) for(const d of [8,11,6,14]) for(let k=0;k<16;k++) for(const up of [3,5]){ const a=k/16*6.283, q=[c.x+Math.sin(a)*d,c.y+up,c.z+Math.cos(a)*d]; let ok=true; for(let y=-3;y<=1&&ok;y++) ok=air(q[0],q[1]+y,q[2]);
+    if(!ok||!sees(q,c)) continue; const m=cs.filter(o=>Math.hypot(o.x-c.x,o.z-c.z)<14&&sees(q,o)).length+(open(c)?2:0)+(open({x:q[0],y:q[1],z:q[2]})?1:0); if(m>n){ n=m; e=q; t=c; } }
+  if(!e) return 'no open place to look at them from';
+  const near=cs.filter(o=>Math.hypot(o.x-t.x,o.z-t.z)<14), mx=near.reduce((a,c)=>a+c.x,0)/near.length, mz=near.reduce((a,c)=>a+c.z,0)/near.length, my=t.y;
+  const h=Math.hypot(mx-e[0],mz-e[2]); Object.assign(p,{x:e[0],z:e[2],y:e[1]-8,vy:0,yaw:Math.atan2(mx-e[0],mz-e[2]),pitch:Math.atan2(my+1-e[1],h)});
+  return 'aimed at '+near.map(c=>c.it.id).join(', ')+' (score '+n+') of '+cs.length+' in the yard' })()`.replace(/\n/g, ' ');
+export default {
+  start: game({ ...TOWN, site: ['forest'], biome: 'any', town: 1, garden: 2, pets: 1, life: ['pet', 'wild', 'people'] }, 20261129),
+  shots: [
+    { name: 'pets-of-a-new-home', note: 3, title: '🐕 The pets of a new home stand on its floor from the first moment of the world: the dog by the porch or the chickens of the garden, each given its place by the one law of appearing', steps: [AIM, LOAD, 'wait:2500', AIM, 'wait:1500'] },
+  ],
 };
-const show = svg => `(()=>{ const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff'; d.innerHTML = ${JSON.stringify(svg)}; document.body.appendChild(d); return 1 })()`;
-const svg = bars(), [w, h] = svg.match(/width="(\d+)" height="(\d+)"/).slice(1).map(Number);
-export default { scenes: [
-  { id: 'phone', w: 390, h: 844, dpr: 3, start: game(TOWN, 20261129), shots: [
-    { name: 'slim-phone', title: 'A phone screen at three device pixels a point: the canvas has the size of the game picture and the browser stretches it, the picture is the same', note: 1,
-      steps: ['wait:8000', `(()=>{const W=G.Walk; W.night=false; W.helpOn=false; return 1})()`, 'wait:3000'] },
-    { name: 'slim-row', title: 'The Memory row of the System tab after the cut', note: 1,
-      steps: [`(()=>{const W=G.Walk; W.mtab='s'; W.menu(1); return 1})()`, 'wait:2000'] },
-  ] },
-  { id: 'bars', w, h, dpr: 2, shots: [{ name: 'slim-bars', title: 'The three buffers before and now, by the own count of the game on a phone profile', note: 1, steps: ['wait:3000', show(svg), 'wait:500'] }] },
-] };
