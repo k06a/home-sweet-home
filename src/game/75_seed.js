@@ -217,7 +217,12 @@
 //   a bridge keeps the clear way of every other road (35_span.js SP_WAY_GW): no hanger, tower, truss or wall of a bridge stands in the
 //   carriageway of another road or over a footpath, and a span that another road joins at its level is a plain one
 //   a tunnel begins outside the junction of its road (35_tunnel.js TN_JUNC_GW): no mouth of a tunnel inside a roundabout under a mountain
-const GENV = { gh: 11, gl: 11, gw: 116 };
+// gw 117: the water carries the ship that sails it (38_port.js KEEL_GW): the whole track of a voyage is at least 1.1 draughts of its own hull
+//   deep, the berth included; a voyage whose ship would touch the bed is sailed by the next ship of its list that the water carries
+//   (an icebreaker sailed a bay half as deep as it draws, its keel through the bed)
+//   And a port reads a footpath as its plan, where from and where to, not as its line (38_port.js PORT_FP_GW): the line goes round the
+//   islands of junctions, a junction asks the height of a railway, the railway its sea lanes, the lane its port: a world did not build
+const GENV = { gh: 11, gl: 11, gw: 117 };
 // the oldest numbers this build still makes: every gate at or below them is collapsed (raise all three together, see THE FLOOR above)
 const GFLOOR = { gh: 9, gl: 8, gw: 60 };
 const Seed = {
