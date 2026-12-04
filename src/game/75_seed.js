@@ -222,7 +222,10 @@
 //   (an icebreaker sailed a bay half as deep as it draws, its keel through the bed)
 //   And a port reads a footpath as its plan, where from and where to, not as its line (38_port.js PORT_FP_GW): the line goes round the
 //   islands of junctions, a junction asks the height of a railway, the railway its sea lanes, the lane its port: a world did not build
-const GENV = { gh: 11, gl: 11, gw: 117 };
+// gl 12, gw 118: a thing added to the catalog is found only in places of its time (45_furnish.js FOUND_EP, Haunt.ep, meta.ep): the
+//   shelves are read as they stood at the version of the place, so a new thing changes no older lot, shop or home. The first such
+//   thing is the stepladder of the builders (79_fix.js), a thing of a yard
+const GENV = { gh: 11, gl: 12, gw: 118 };
 // the oldest numbers this build still makes: every gate at or below them is collapsed (raise all three together, see THE FLOOR above)
 const GFLOOR = { gh: 9, gl: 8, gw: 60 };
 const Seed = {

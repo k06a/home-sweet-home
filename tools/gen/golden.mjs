@@ -189,6 +189,9 @@ export const WORLDS = [
   { seed: 1532667026, type: 'any', site: ['forest'], biome: 'meadow', gh: 11, gl: 11, gw: 116 },
   // GENV gw 117 (the water carries the ship that sails it, 38_port.js KEEL_GW: the ship of a voyage changes, the land does not; a port reads a footpath as its plan, PORT_FP_GW): a town by the sea at this version
   { seed: 70, type: 'cottage', site: ['town'], biome: 'meadow', gh: 11, gl: 11, gw: 117 },
+  // GENV gl 12, gw 118 (the catalog grows by epochs, 45_furnish.js FOUND_EP, Haunt.ep): a furnished lot, its street and its town with the
+  // shelves of today; the worlds above keep the shelves of their time
+  { seed: 20261201, type: 'cottage', site: ['town', 'river'], biome: 'meadow', outs: ['shed', 'glass'], extras: ['furnish', 'garage'], gh: 11, gl: 12, gw: 118 },
 ];
 export function layers(W, spec) {
   const out = {}, h = house(W, spec);
