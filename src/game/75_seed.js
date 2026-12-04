@@ -225,7 +225,10 @@
 // gl 12, gw 118: a thing added to the catalog is found only in places of its time (45_furnish.js FOUND_EP, Haunt.ep, meta.ep): the
 //   shelves are read as they stood at the version of the place, so a new thing changes no older lot, shop or home. The first such
 //   thing is the stepladder of the builders (79_fix.js), a thing of a yard
-const GENV = { gh: 11, gl: 12, gw: 118 };
+// gw 119: a garage is a room a car drives into (37_estate.js GAR_GW): walls, a roof and an opening towards its drive where a solid box
+//   with a dark face stood; a row of garages in the quarters of homes of a planned town; the car of the household stands inside when
+//   the room holds it, and the door rolls up for it (Folk.garTick)
+const GENV = { gh: 11, gl: 12, gw: 119 };
 // the oldest numbers this build still makes: every gate at or below them is collapsed (raise all three together, see THE FLOOR above)
 const GFLOOR = { gh: 9, gl: 8, gw: 60 };
 const Seed = {
