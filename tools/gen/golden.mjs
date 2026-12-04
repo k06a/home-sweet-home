@@ -187,6 +187,8 @@ export const WORLDS = [
   // GENV gw 116 (a bridge keeps the clear way of every other road, 35_span.js SP_WAY_GW): a world whose home road and a track part on
   // a bridge over a lake
   { seed: 1532667026, type: 'any', site: ['forest'], biome: 'meadow', gh: 11, gl: 11, gw: 116 },
+  // GENV gw 117 (no road across a yard where its train stands, 35_track_net.js LN_PLAT_GW; a loop leaves a town out where two of its holds cannot be met, 35_track_route.js RL_PAIR_GW)
+  { seed: 20, type: 'cottage', site: ['town'], biome: 'meadow', gh: 11, gl: 11, gw: 117 },
 ];
 export function layers(W, spec) {
   const out = {}, h = house(W, spec);
