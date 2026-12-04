@@ -103,6 +103,12 @@ const Fauna = {
   // ---- support and water ----
   loaded(x, z) { const c = this.w.cols.get(ckey(Math.floor(x) >> 4, Math.floor(z) >> 4)); return !!c && c.ready; },
   water(x, y, z) { const id = this.w.get(Math.floor(x), Math.floor(y), Math.floor(z)); return id !== 0 && this.w.transp[id] === 2; },
+  // nothing under the feet of walker c: no floor within its step down at its own place (the cell under it is read first: one read for
+  // all who stand on something). One that fell so keeps falling until it lands (c.fal): a cell lower the same floor is within a step
+  hangs(c) {
+    const X = Math.floor(c.x), Y = Math.floor(c.y + .01), Z = Math.floor(c.z); if (this.w.solid(X, Y - 1, Z)) return !!(c.fal = 0);
+    const f = Nav.foot(c, c.x, c.z); return !!(c.fal = f === null || f < Y - c.no.dn || c.fal && f < c.y - .01 ? 1 : 0);
+  },
   // after a reload: the animal keeps heading where it was heading, a flyer keeps its height
   aim(c, go, tx, ty, tz, alt) { if (alt != null && c.mv === 'fly') c.alt = alt; if (go && tx != null) { c.tx = tx; c.ty = ty; c.tz = tz; c.go = true; c.wait = 0; } },
   // ---- behaviour ----
@@ -217,8 +223,11 @@ const Fauna = {
           if (this.loaded(nx, nz) && this.water(nx + Math.sin(c.yaw) * c.rad, ny - (fish ? 0 : .6), nz + Math.cos(c.yaw) * c.rad) && (!fish || this.water(nx, ny + 1.2, nz))) { c.x = nx; c.z = nz; c.y = ny; moving = true; }
           else { c.go = false; c.wait = .4 + Math.random(); }
         } else {
-          // on foot: straight while the way is free, around the obstacle when it is not (Nav.go finds the way over the voxels)
-          const r = c.no.l, g = Town.hit(c.x + dx / d * (k + r + 1.5), c.y + 1, c.z + dz / d * (k + r + 1.5)) && !Town.hit(c.x, c.y + 1, c.z) ? 2 : !c.nv && d < r + 1.5 && Nav.foot(c, c.x + dx / d * (k + r), c.z + dz / d * (k + r)) === null ? -1 : Nav.go(c, c.tx, c.tz, k, c.no);
+          // on foot: straight while the way is free, around the obstacle when it is not (Nav.go finds the way over the voxels).
+          // A step is taken from a floor: one with nothing under its feet (the ground blown or dug away as it ran) falls first, below.
+          // (Up to build 619 only one that stood was dropped: a runner over a pit ran in place in the air, Nav.go stepping it to
+          // the rim from the height it had and Nav.keep putting it back; tools/boomflee.test.mjs, check 4)
+          const r = c.no.l, g = !c.cl && this.hangs(c) ? 0 : Town.hit(c.x + dx / d * (k + r + 1.5), c.y + 1, c.z + dz / d * (k + r + 1.5)) && !Town.hit(c.x, c.y + 1, c.z) ? 2 : !c.nv && d < r + 1.5 && Nav.foot(c, c.x + dx / d * (k + r), c.z + dz / d * (k + r)) === null ? -1 : Nav.go(c, c.tx, c.tz, k, c.no);
           if (g === 2) { if (++c.stuck > 120) { c.go = false; c.wait = 1; } }   // a vehicle is right in front: let it pass
           else if (g < 0) { c.go = false; c.nv = null; c.wait = .3 + Math.random() * 1.5; if (c.goHome && d < 12) this.arrive(c); }   // no way further: this is as near as it gets
           else if (g > 0) { const fy = Nav.foot(c, c.x, c.z); if (fy !== null) Drop.feet(c, fy, dt); c.yaw = _turn(c.yaw, Math.atan2(c.nx, c.nz), dt * 9); moving = true; }

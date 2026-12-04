@@ -1630,7 +1630,9 @@ const Town = {
       const gk = clamp((s - .75) / .25, 0, 1); Grip.hold(o.inst, c, Walk.seat, t0, gk * gk * (3 - 2 * gk), o); one(o); o.bank = 0; o.tilt = tt; o.tp = 0;   // the hands go to the wheel, the bars or the reins as the player sits down (63_grip.js)
     }, meOn = !pass && Walk.ride && Walk.me && Walk.tpOn && Walk.tpOn();
     if (!pass && Net.role) for (const c of Net.bodies()) { const y0 = c.y, l0 = c.tilt; if (c.gu) this.sitTo(c, c.gu, c.gu.car || c.gu, t0); if (c.inst.hip) Grip.hold(c.inst, c.gu, c.gn, t0, c.gu ? 1 : 0, c); one(c); c.y = y0; c.tilt = l0; c.tp = 0; aboard(c.car || c, c); if (meOn && Walk.ride === c) meIn(c, c.car || c); }   // the other players and their vehicles, maybe with me inside (81_net.js)
-    { const me = Walk.me; if (!pass && me && !Walk.ride && (Walk.body || cam === Feed.cam || cam.sh)) { one(me); const h = Fp.held(me); if (h) one(h); } }   // with the tool in the hand that leads (79_fp.js)
+    // (the view in first person does not draw its own body, so nobody notes the share of it that is shown: it casts its whole shadow. Vis.see
+    // gives the light the share the view showed, and without this line the player's shadow was gone: tools/shade.test.mjs)
+    { const me = Walk.me; if (!pass && me && !Walk.ride && (Walk.body || cam === Feed.cam || cam.sh)) { const h = Fp.held(me); if (cam.sh && !Walk.body) { me._vs = 1; if (h) h._vs = 1; } one(me); if (h) one(h); } }   // with the tool in the hand that leads (79_fp.js)
     { const L = this.lights(); if (L) for (const l of L) { const u = l.st[this.sigState(l.g)]; u.whole = 1; one(u); } }   // (a state takes the place of the one before it: whole at once, Vis.see)
     if (Law.H) one(Law.H); for (const h of Law.air) one(h);
     for (const c of Art.units.values()) if (!Art.view || Art.view.u !== c) one(c);   // the things lying about (79_art.js; not the telescope one looks through): lenses and jars in the second pass   // the police helicopters (79_law.js): their glass in the second pass
