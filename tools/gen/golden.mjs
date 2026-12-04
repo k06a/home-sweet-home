@@ -187,6 +187,9 @@ export const WORLDS = [
   // GENV gw 116 (a bridge keeps the clear way of every other road, 35_span.js SP_WAY_GW): a world whose home road and a track part on
   // a bridge over a lake
   { seed: 1532667026, type: 'any', site: ['forest'], biome: 'meadow', gh: 11, gl: 11, gw: 116 },
+  // GENV gl 12, gw 117 (the catalog grows by epochs, 45_furnish.js FOUND_EP, Haunt.ep): a furnished lot, its street and its town with the
+  // shelves of today; the worlds above keep the shelves of their time
+  { seed: 20261201, type: 'cottage', site: ['town', 'river'], biome: 'meadow', outs: ['shed', 'glass'], extras: ['furnish', 'garage'], gh: 11, gl: 12, gw: 117 },
 ];
 export function layers(W, spec) {
   const out = {}, h = house(W, spec);

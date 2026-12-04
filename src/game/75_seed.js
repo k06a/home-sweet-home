@@ -217,7 +217,10 @@
 //   a bridge keeps the clear way of every other road (35_span.js SP_WAY_GW): no hanger, tower, truss or wall of a bridge stands in the
 //   carriageway of another road or over a footpath, and a span that another road joins at its level is a plain one
 //   a tunnel begins outside the junction of its road (35_tunnel.js TN_JUNC_GW): no mouth of a tunnel inside a roundabout under a mountain
-const GENV = { gh: 11, gl: 11, gw: 116 };
+// gl 12, gw 117: a thing added to the catalog is found only in places of its time (45_furnish.js FOUND_EP, Haunt.ep, meta.ep): the
+//   shelves are read as they stood at the version of the place, so a new thing changes no older lot, shop or home. The first such
+//   thing is the stepladder of the builders (79_fix.js), a thing of a yard
+const GENV = { gh: 11, gl: 12, gw: 117 };
 // the oldest numbers this build still makes: every gate at or below them is collapsed (raise all three together, see THE FLOOR above)
 const GFLOOR = { gh: 9, gl: 8, gw: 60 };
 const Seed = {
