@@ -258,5 +258,12 @@
  "netfix": 485,
  "pose:foot": 24,
  "roadlife": 260,
- "spray": 323
+ "spray": 323,
+ "grdfact": 30,
+ "lookcol": 20,
+ "rdcell": 60,
+ "trycol": 25,
+ "preview": 90,
+ "look": 10,
+ "members": 5
 }
