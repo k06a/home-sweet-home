@@ -3,6 +3,14 @@
 // and once after an update ("What's new"). A PR adds its entry under the number it expects; the merge queue (tools/queue.mjs)
 // gives it the number it really gets and writes this file.
 export const NOTES = {
+  552: {
+    ru: ["📱 На телефоне игра занимает на 53 МБ меньше при той же картинке: холст теперь размером с картинку игры, а не с экран (браузер растягивает его сам, 26 → 5 МБ), у текстуры лучевого горизонта столько слоёв, сколько уровней сейчас видно (28 → 12 МБ у земли, в полёте слои добавляются и потом возвращаются), окно света на устройствах с малым бюджетом вдвое меньше и двигается вдвое чаще, так что свет достаёт от игрока не ближе прежнего (31 → 15 МБ)",
+      "⏱️ Подсчёт собственной памяти больше не занимает кадр целиком: большие обходы идут срезами по 0.4 мс (на iPhone один такой обход давал скачок 18 мс)",
+      "🧪 slim.test на профиле iPhone проверяет размер холста, окно света, слои горизонта и срезы подсчёта; проверка памяти ядра при взрыве в leak.test больше не зависит от подгрузки колонок"],
+    en: ["📱 On a phone the game takes 53 MB less for the same picture: the canvas now has the size of the game's picture, not of the screen (the browser stretches it, 26 → 5 MB), the texture of the ray horizon has as many layers as levels are in view (28 → 12 MB on the ground; in flight layers are added and given back later), and on devices of a small budget the window of light is half the size and moves twice as often, so the light reaches no less far from the player (31 → 15 MB)",
+      "⏱️ The count of the game's own memory no longer takes a whole frame: the long walks run in slices of 0.4 ms (on an iPhone one such walk was a spike of 18 ms)",
+      "🧪 slim.test checks the canvas size, the window of light, the layers of the horizon and the slices of the count on an iPhone's profile; the check of the core's memory during a blast in leak.test no longer depends on columns loading"],
+  },
   551: {
     ru: ["🚶 Люди и игрок спрашивают тот же закон: житель встаёт на пол у двери своего дома, пассажир на платформу своей станции, гость сети на свободный пол рядом с хозяином, игрок на пол камеры; полицейский и ремонтник выходят из машины на уровень её дороги, даже если мост под ней ещё не построен",
       "🦆 Питомцы нового дома появляются на его полу, а утка на своём пруду: воду, о которой генератор не знает, закон находит по блокам",

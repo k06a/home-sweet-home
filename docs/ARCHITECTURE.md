@@ -1827,6 +1827,26 @@ Design and migration: `docs/WORLDGEN.md`.
 Asked for on 2026-12-03, after worlds whose towns looked right on the map and could not be reached by taxi: the generators are tested by
 what they make, in worlds nobody has looked at before.
 
+- **A buffer is as large as what it shows, and no larger.** Of 187 MB the game counted on a phone, 85 were three buffers sized for
+  the largest case and held at that size always. Each now follows what it shows (`tools/slim.test.mjs`, a phone's profile):
+  - *The canvas holds the game's pixels.* The picture is drawn at about a hundred thousand pixels and each is k×k pixels of the screen;
+    the canvas had the screen's size and the last blit did the stretching, so a phone at three device pixels a point paid 24 MB for the
+    canvas and its copy for the compositor. The canvas now has the size of the picture and the browser stretches it
+    (`image-rendering: pixelated`, held by the lower left corner, a whole number of screen pixels a game pixel): the same picture, 1.5 MB.
+    Only a pass that draws finer than a game pixel takes the screen's own pixels (`Render.fine()`: the lenses of a phone viewer, an
+    instrument looked through), and gives them back.
+  - *The window of light takes the device's size.* Ten bytes a cell (the texture, its source, the blocks). A device of a small budget
+    takes a window of half the cells (`LV.small`) and moves it twice as often on a finer grid, so the light reaches no less far from
+    the player than in the large one (32 cells at the least, both held by the test), and a step to and fro makes no new window.
+  - *The horizon has a layer for every level in use.* The texture of the ray horizon had a layer for each of its five levels and two
+    coarse twins; on the ground the view ends within the first. The layers now follow `Land.lodTop()` (`RayFar.want/layers`): a level
+    that comes into use gets its layer at once, what was there is copied on the card and no tile is asked again; a level out of use for
+    `RayFar.low` ms gives its layer back. The twins lie first, so levels are added and taken at the end.
+  - *The count itself takes a slice of a frame.* A part of the own count that walks much is a generator (`Mem.weighG`, `Mem.estG`):
+    `Mem.step` gives it `MEM_SLICE` ms and comes back to it the next frame, and a map is sampled from its first `EST_SPAN` entries
+    instead of being walked whole (the walk of the terrain's records took 18 ms of one frame on a phone).
+  The meshes need no such step: a face is one record of 16 bytes on the card for near and far land alike, and nothing keeps a copy
+  of an uploaded buffer.
 - **A world is judged by critics that ask it what the game asks it.** A critic (`tools/critics/<name>.mjs`) looks at a made world and
   lists what must never be there. It repairs nothing and knows nothing of how a thing was made: it asks the navigator for the way a
   service car gets (`Navi.start` → `Navi.ends` → `Navi.carWay`), the one ground finder for where a wheel stands (`Ground.at`), the
