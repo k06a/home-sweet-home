@@ -1204,5 +1204,17 @@
   "town nordic": "a07eab49",
   "land in the town": "a42309e0",
   "roads": "2447d574"
+ },
+ "{\"seed\":8,\"type\":\"any\",\"site\":[\"sea\",\"mount\"],\"biome\":\"meadow\",\"gh\":11,\"gl\":11,\"gw\":117}": {
+  "house": "330da1ed",
+  "furniture": "41cd69a0",
+  "terrain": "12f17ca7",
+  "land at home": "35202928",
+  "land in the wild": "9caac438",
+  "far tile level 2": "62766220",
+  "far tile level 5": "9beedbb8",
+  "town rustic": "0620d53b",
+  "land in the town": "7713896b",
+  "roads": "ef23ff60"
  }
 }

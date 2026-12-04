@@ -187,6 +187,8 @@ export const WORLDS = [
   // GENV gw 116 (a bridge keeps the clear way of every other road, 35_span.js SP_WAY_GW): a world whose home road and a track part on
   // a bridge over a lake
   { seed: 1532667026, type: 'any', site: ['forest'], biome: 'meadow', gh: 11, gl: 11, gw: 116 },
+  // GENV gw 117 (a waterfall is a step of its mountain, melt water from the snow line: 31_terrain.js FALL_GW; tools/falls.test.mjs)
+  { seed: 8, type: 'any', site: ['sea', 'mount'], biome: 'meadow', gh: 11, gl: 11, gw: 117 },
 ];
 export function layers(W, spec) {
   const out = {}, h = house(W, spec);
