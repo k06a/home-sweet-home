@@ -5,6 +5,8 @@ const TILE = 64,   // a tile of exact voxels: 64 cells (12.8 m)
   FOG_MIN = 500, FOG_MAX = 5000,                         // view distance: 100 m .. 1 km
   LW = 160, LH = 128;
 const LODN = 8, LODT = 32;   // far levels: cubes of 2, 4 … 256 cells (0.4 … 51 m), 32×32 cubes in a tile
+// the quarters of a far tile (a bit each: 1 x−z−, 2 x+z−, 4 x−z+, 8 x+z+) as its sixteenths (bit 4·row + column): what the shader cuts by (uLodQ, Land.drawPass)
+const LODQ16 = Array.from({ length: 16 }, (_, m) => { let r = 0; for (let j = 0; j < 4; j++) if (m >> j & 1) r |= 0x33 << (j & 1) * 2 + (j >> 1) * 8; return r; });
 const ckey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 const _pad = new Uint16Array(PADN), _hs = new Int16Array(18 * 18), _hf = new Float32Array(18 * 18), _shc = new Float32Array(18 * 18), _sc = new Uint16Array(256), _ss = new Uint16Array(256), _rc = new Uint8Array(256), _mf = new Float32Array(18 * 18 * 2), _fl = new Uint8Array(18 * 18), _pl = new Int16Array(18 * 18), _wl = new Uint8Array(18 * 18), _rk = new Uint8Array(18 * 18), _bi = new Uint8Array(18 * 18), _sd = new Uint8Array(18 * 18), _se = new Uint8Array(18 * 18), _lf = new Uint8Array(18 * 18), _fq = new Float32Array(18 * 18), _rd = new Uint8Array(18 * 18), _rl = new Float32Array(18 * 18), _rt = new Float32Array(18 * 18), _rb = new Float32Array(18 * 18);
 // Where people built something wild plants keep out: for every cell of a column, the height below which nature writes nothing
@@ -40,7 +42,11 @@ const GENW = { on: true, per: 12, near: 40, tap: null, here: 0, no: 0 };   // pe
 // tiles over holes could not go out at all (a fresh canyon with one worker: the 0.4 and 0.8 m levels came after 40 s)
 // fast: the hands for far tiles while the player moves faster than LEAD.v0 (the exact land ahead goes first: on one worker at 60 m/s six
 // hands of far tiles left the exact land under the car missing in a fifth of the frames instead of 3%)
-const LODW = { per: 6, fast: 3, lh: 2, due: .5, far: .5, late: 3 };
+// mid: a tile over a place that only a tile two or more levels coarser shows (it stands in while the device cannot keep up, Land.lodPlan),
+// or a tile of the 0.4 m level in the exact ring that nothing finer than that shows: sooner than a refinement, with any hand
+// bare: on the move a tile of the coarsest mesh level is asked for nearer than its ring when more places of the finest level than this lie
+// bare under it (it costs about as much as four of them)
+const LODW = { per: 6, fast: 3, lh: 2, due: .5, far: .5, mid: 1.5, late: 3, bare: 4 };
 const AL_UP = 60;   // cells over the natural ground that buildings and trees may reach (Land.aloft)
 // Exact voxels on the move: they must be built before the player gets there. The wanted tiles are the 3×3 around the player, the 3×3
 // around every point of the way ahead for t seconds (at most max cells, from the speed v0 up), and the exact ring; every column is made
@@ -1486,21 +1492,43 @@ class Land {
   // the worker from the columns, and the exact land under the car was missing in a quarter of the frames instead of 4%)
   // (a hole of a coarser level is farther away: due later by LODW.far of the base for every level, still well before a tile that is late, so
   // the land fills in from the player outwards and the columns of the 3×3 are not kept waiting by the horizon)
-  lodDue(k, tx, tz) { return !this.lodHole(k, tx, tz) || !k && this.wantK && this.wantK.has(ckey(tx, tz)) ? LODW.late : LODW.due * (1 + k * LODW.far); }
+  // On the move the order of the holes turns round: the coarsest mesh level first. New land comes into view at the outer edge of that
+  // level, and a tile missed there is four holes of the next level a little later and sixteen of the one after: up to build 516 the
+  // nearer holes were due first, the outer edge never caught up on a slow device and fed holes inwards for as long as the player moved.
+  // A place that only a tile two or more levels coarser shows (Land.lodGap) is due in between (LODW.mid). So is a tile of the 0.4 m level
+  // in the exact ring whose place shows nothing finer than that: its columns come by the time the player can reach them, which is late
+  // out there. Under the 3×3 and the way ahead the columns are due at once, and the tile stays late.
+  lodDue(k, tx, tz) {
+    const g = this.lodGap(k, tx, tz);
+    if (!k && this.wantK && this.wantK.has(ckey(tx, tz))) { const t = this.ft; return g < 2 || !t || Math.abs(tx - t[0]) <= 1 && Math.abs(tz - t[1]) <= 1 || this.lead.has(ckey(tx, tz)) ? LODW.late : LODW.mid; }
+    return g < 2 ? LODW.late : g < 9 ? LODW.mid : LODW.due * (1 + (this.lodRush(k) ? this.lodMesh() - k : k) * LODW.far);
+  }
+  lodMesh() { const t = this.lodTop(); return this.rayK(RAYK) ? Math.min(t, RAYK - 1) : t; }   // the coarsest level drawn as a mesh
+  lodRush(k) { return this.vs > LEAD.v0 && !this.rayK(k); }   // on the move the holes of the mesh levels close from the coarsest in
   // far tile (k, tx, tz) would show a place nothing shows yet: no coarser tile is built over it, and the finer level (its four tiles, or
   // the exact voxels of the place for the 0.4 m level) is not all there either (the inner edge of a ring lies on the finer ring: on a
   // drive those tiles counted as holes and took the worker from the columns ahead).
   // A coarser tile counts only as a mesh (drawn wherever the finer level is missing, see draw): a field of the ray horizon (l.f) is
   // drawn in its own ring alone, so under it a finer place is a hole. After a fast flight those fields lie everywhere, and up to build
   // 502 every finer tile under them was "late": 3 s behind the columns, two hands a worker, with the ray drawing streaks there meanwhile.
-  lodHole(k, tx, tz) { const L = this.lods; if (!L) return true;
+  lodHole(k, tx, tz) { return this.lodGap(k, tx, tz) > 8; }
+  // how far the place of far tile (k, tx, tz) is from being shown without it: 0 — finer land shows it; n — a mesh tile n levels coarser does; 9 — nothing (a hole)
+  lodGap(k, tx, tz) { const L = this.lods; if (!L) return 9;
     // (a field itself shows only inside its own ring, and nothing else shows there: a hole exactly when it reaches into the ring, whatever
     // is built under or over it; the rest of the plan's margin is seen nowhere)
     if (this.rayK(k)) { const s = LODT * (2 << k), x0 = tx * s, z0 = tz * s, px = this.px, pz = this.pz, R = this.farR();
-      return Math.hypot(Math.max(x0 - px, 0, px - x0 - s), Math.max(z0 - pz, 0, pz - z0 - s)) < (k >= this.lodTop() ? R : Math.min(R, this.lodR(k + 1))) * 1.03 && Math.hypot(Math.max(px - x0, x0 + s - px), Math.max(pz - z0, z0 + s - pz)) > this.lodR(k) * .97; }
-    if (k) { const m = L[k - 1], a = m.get(ckey(2 * tx, 2 * tz)), b = m.get(ckey(2 * tx + 1, 2 * tz)), c = m.get(ckey(2 * tx, 2 * tz + 1)), d = m.get(ckey(2 * tx + 1, 2 * tz + 1)); if (a && b && c && d && !a.f && !b.f && !c.f && !d.f) return false; }
-    else if (this.cols && this.fineReady(tx, tz)) return false;
-    const s = LODT * (2 << k), x = (tx + .5) * s, z = (tz + .5) * s; for (let j = k + 1; j < LODN; j++) { const S = LODT * (2 << j), l = L[j].get(ckey(Math.floor(x / S), Math.floor(z / S))); if (l && !l.f) return false; } return true; }
+      return Math.hypot(Math.max(x0 - px, 0, px - x0 - s), Math.max(z0 - pz, 0, pz - z0 - s)) < (k >= this.lodTop() ? R : Math.min(R, this.lodR(k + 1))) * 1.03 && Math.hypot(Math.max(px - x0, x0 + s - px), Math.max(pz - z0, z0 + s - pz)) > this.lodR(k) * .97 ? 9 : 0; }
+    if (k) { const m = L[k - 1], a = m.get(ckey(2 * tx, 2 * tz)), b = m.get(ckey(2 * tx + 1, 2 * tz)), c = m.get(ckey(2 * tx, 2 * tz + 1)), d = m.get(ckey(2 * tx + 1, 2 * tz + 1)); if (a && b && c && d && !a.f && !b.f && !c.f && !d.f) return 0; }
+    else if (this.cols && this.fineReady(tx, tz)) return 0;
+    const s = LODT * (2 << k), x = (tx + .5) * s, z = (tz + .5) * s; for (let j = k + 1; j < LODN; j++) { const S = LODT * (2 << j), l = L[j].get(ckey(Math.floor(x / S), Math.floor(z / S))); if (l && !l.f) return j - k; } return 9; }
+  // the place of far tile (k, tx, tz) is shown by far land of its own level or finer: its mesh is built, or the meshes of the four
+  // finer places are. lodUnder: by finer far land alone. The exact voxels of a tile do not count: they show a place only while the
+  // player is near, and leave it bare behind the player when the 0.4 m tile has not come (up to build 523 the 0.8 m tile under them was
+  // thrown away as "shown by finer land", and a strip of sky a tile wide followed a flight on a slow device)
+  lodShown(k, tx, tz) { const l = this.lods[k].get(ckey(tx, tz)); return !!l && !l.f || this.lodUnder(k, tx, tz); }
+  lodUnder(k, tx, tz) { return k > 0 && this.lodShown(k - 1, 2 * tx, 2 * tz) && this.lodShown(k - 1, 2 * tx + 1, 2 * tz) && this.lodShown(k - 1, 2 * tx, 2 * tz + 1) && this.lodShown(k - 1, 2 * tx + 1, 2 * tz + 1); }
+  // how many places of the finest level under far tile (k, tx, tz) no finer far tile shows (exact voxels do not count here either)
+  lodBare(k, tx, tz) { if (!k) return 0; let n = 0; for (let j = 0; j < 4; j++) { const a = 2 * tx + (j & 1), b = 2 * tz + (j >> 1), l = this.lods[k - 1].get(ckey(a, b)); if (l && !l.f) continue; n += k > 1 ? this.lodBare(k - 1, a, b) : 1; } return n; }
   lodLocal(k, tx, tz) { return !!this.modT && this.modT[k].has(ckey(tx, tz)) || Lava.far(this, LODT * (2 << k), tx, tz); }
   lodData(tx, tz, size, step, quant, fld) {
     const T = this.T, B = this.B, n = size / step, X0 = tx * size, Z0 = tz * size, N = n + 2, hs = new Int16Array(N * N), sf = new Uint16Array(N * N), wsf = new Uint16Array(N * N), hf = new Float32Array(N * N), wls = new Int16Array(N * N), red = new Uint8Array(N * N), big = step > 4, huge = step > 16, vast = step > 32, tg = step <= 4 ? new Uint16Array(N * N) : null, ts = tg ? new Uint16Array(N * N) : null, FF = tg ? this._ff || (IN_WORKER ? this.ffx() : null) : null;
@@ -1731,21 +1759,38 @@ class Land {
   }
   // what to build and what to drop: tiles of every level that touch its ring (with a margin: no thrash at the borders).
   // The order is by distance measured in the level's own cubes, so near detail and a coarse horizon come in together.
+  // A tile the player has come near (its ring has moved on) was dropped at once up to build 516, whether the finer tiles of its place
+  // had come or not. On a device that makes land slower than the player moves (a phone with one worker thread, in a taxi or flying)
+  // they had not: the place stood empty, the sky showed through it in whole tiles, and only then did the plan call it a hole (Anton's
+  // iPhone, 2026-12-03: white bands across the fields). Now the coarse tile stands in until the finer land shows all of its place
+  // (lodUnder), the draw gives it exactly the parts that are still missing (drawPass), and a device that cannot keep up shows bigger
+  // cubes for a while instead of holes. tools/farcover.test.mjs
+  // The order. A tile whose place shows something already (a refinement) goes by its distance in its own cubes, as before. A tile over
+  // a hole goes before every refinement, and:
+  // - at rest the nearest hole first, in cells whatever the level: a new place grows outwards from the player as one piece. Up to
+  //   build 516 the holes went by the distance in their own cubes too, so every level grew from the inner edge of its own ring at once
+  //   and rings of land and of sky took turns at 1 : 2 : 4 from the player until the last tile came (seconds with workers, half a
+  //   minute on a phone that builds a tile a frame on its only thread: the same report, the bands at rest by the house);
+  // - on the move the coarsest mesh level first (Land.lodDue), and that level is asked for nearer than its ring as well, where
+  //   more than LODW.bare places of the finest level lie bare under a tile of it: one coarse tile is the cheapest way to close such
+  //   a hole, sixteen of the finest take four times the work. (What the player leaves behind waits twice as long: it is on its way out of the ring.)
   lodPlan() {
     { const n = this.lodLost(1); if (n) Log.add('warn', `far tiles: ${n} asked for and held by nobody, asked again`); }
     if (this.lodU) return this.lodPlanU();
-    const px = this.px, pz = this.pz, R = this.farR(), top = this.lodTop(), todo = [], fx = this.fx, fz = this.fz;
+    const px = this.px, pz = this.pz, R = this.farR(), top = this.lodTop(), todo = [], fx = this.fx, fz = this.fz, mt = this.lodMesh(), rush = this.vs > LEAD.v0, vx = this.vx, vz = this.vz;
     for (let k = 0; k < LODN; k++) {
       const m = this.lods[k], st = 2 << k, size = LODT * st, rin = k ? this.lodR(k) : 0, rout = k >= top ? R : Math.min(R, this.lodR(k + 1));
       const dn = (x0, z0) => Math.hypot(Math.max(x0 - px, 0, px - x0 - size), Math.max(z0 - pz, 0, pz - z0 - size)), df = (x0, z0) => Math.hypot(Math.max(px - x0, x0 + size - px), Math.max(pz - z0, z0 + size - pz));
-      for (const [key, l] of m) if (k > top || dn(l.x0, l.z0) > rout * 1.3 + size * .5 || df(l.x0, l.z0) < rin * .6 || !l.f !== !this.rayK(k)) { l.mesh.free(); m.delete(key); }   // (a tile of the other kind: the map was closed, or the ray failed)
+      // (a mesh tile the finer ring has moved over goes only when the finer land shows all of its place, Land.lodUnder: it stands in till then)
+      for (const [key, l] of m) if (k > top || dn(l.x0, l.z0) > rout * 1.3 + size * .5 || df(l.x0, l.z0) < rin * .6 && (!!l.f || this.lodUnder(k, Math.round(l.x0 / size), Math.round(l.z0 / size))) || !l.f !== !this.rayK(k)) { l.mesh.free(); m.delete(key); }   // (a tile of the other kind: the map was closed, or the ray failed)
       if (k > top) continue;
       const lo = rin * .92, hi = rout * 1.08, n = Math.ceil(hi / size) + 1, cx = Math.floor(px / size), cz = Math.floor(pz / size);
       for (let b = -n; b <= n; b++) for (let a = -n; a <= n; a++) {
         const tx = cx + a, tz = cz + b, x0 = tx * size, z0 = tz * size, d = dn(x0, z0);
-        if (d > hi || m.has(ckey(tx, tz)) || df(x0, z0) < lo || (this.lpend.size && this.lpend.has(k + ckey(tx, tz) * 8))) continue;
-        const ex = x0 + size / 2 - px, ez = z0 + size / 2 - pz;
-        todo.push([k, tx, tz, d / st * (d < size || ex * fx + ez * fz > 0 ? 1 : 1.8) - k * .01]);
+        if (d > hi || m.has(ckey(tx, tz)) || (this.lpend.size && this.lpend.has(k + ckey(tx, tz) * 8))) continue;
+        if (df(x0, z0) < lo && !(rush && k === mt && k && this.lodBare(k, tx, tz) > LODW.bare)) continue;   // (nearer than its ring a tile is asked for only on the move, of the coarsest mesh level, where more tiles of the finest are missing under it than it costs)
+        const ex = x0 + size / 2 - px, ez = z0 + size / 2 - pz, u = d * (d < size || ex * fx + ez * fz > 0 ? 1 : 1.8) * (rush && d >= size && ex * vx + ez * vz < 0 ? 2 : 1), hole = k <= mt && this.lodHole(k, tx, tz);
+        todo.push([k, tx, tz, hole ? rush ? u / st - 1e4 * (k + 1) : u / 2 - 5e3 : u / st - k * .01]);
       }
     }
     todo.sort((a, b) => b[3] - a[3]); this.lplan = [px, pz, this.lodC, R, 0];
@@ -2068,12 +2113,13 @@ class Land {
     const cut = u.uLod != null, r1 = this.lodR(1), l0 = this.lods[0], l1 = this.lods[1], s1 = LODT * 4, own = this._own || (this._own = new Map()); let cu = 1e9;
     if (!pass) own.clear();
     const fine = (tx, tz) => { const k = ckey(tx, tz); let v = own.get(k); if (v === undefined) own.set(k, v = this.fineReady(tx, tz)); return v; };
+    const l2 = this.lods[2], standIn = (a, b) => { const l = l2.get(ckey(a, b)); return !!l && !l.f; };
     if (cut) gl.uniform2f(u.uLodO, px, pz);
     const ly = this.layer | 0;   // 0 — everything; 1 — the sharp near layer (exact voxels and the 0.4 m level); 2 — the far layer (see FarLayer)
     if (!coarse && ly !== 2) for (const g of this.groups.values()) {
       const n = pass ? g.nt : g.no; if (!n || !cam.boxVisible(g.x0, g.y0, g.z0, g.x1, g.y1, g.z1)) continue;
       const tx = Math.floor(g.x0 / TILE), tz = Math.floor(g.z0 / TILE);
-      if (this.inf && !fine(tx, tz) && l0.has(ckey(tx, tz))) continue;
+      if (this.inf && !fine(tx, tz) && (l0.has(ckey(tx, tz)) || l1.has(ckey(tx >> 1, tz >> 1)) || standIn(tx >> 2, tz >> 2))) continue;   // (a far tile shows the place until all of the exact tile is built)
       if (this.keepT && Math.hypot(Math.max(g.x0 - px, 0, px - g.x1), Math.max(g.z0 - pz, 0, pz - g.z1)) > r1) continue;   // the kept columns around the player, far from the focus of the map: the far levels own that place
       if (cut) {
         const c = Math.hypot(Math.max(px - g.x0, g.x1 - px), Math.max(pz - g.z0, g.z1 - pz)) > r1 * .94 && l1.has(ckey(Math.floor(g.x0 / s1), Math.floor(g.z0 / s1))) ? r1 : 1e9;
@@ -2102,11 +2148,14 @@ class Land {
     // per quarter of a tile: where the finer tile exists, it owns everything nearer than the border and the coarse tile is
     // cut there; where it is not built yet, the coarse tile owns that quarter whole. So there is never a hole and never
     // two levels in one place. (A shadow map has no such cut in its shader: there a tile is left out when it lies outside its ring.)
+    // A coarse tile also stands in two levels down (Land.lodPlan keeps it until the finer land has come): a quarter with no finer tile
+    // is cut per sixteenth of the tile, where a tile two levels finer (or, under the 1.6 m level, the exact voxels of a tile) is built.
+    // The shader gets a bit per sixteenth (uLodQ; a quarter owned by the finer tile sets its four).
     if (this.lodU) { this.drawU(cam, pass, cut, coarse, tk, far, fine, ly); if (cut) gl.uniform2f(u.uLod, 0, 1e9); gl.uniformMatrix4fv(u.uModel, false, M_BLOCK); return; }
     const top = this.lodTop();
     for (let k = ly === 2 ? 1 : 0; k < (ly === 1 ? 1 : LODN); k++) {
       const m = this.lods[k]; if (!m.size) continue;
-      const size = LODT * (2 << k), half = size / 2, rin = this.lodR(k), rout = this.lodR(k + 1), dn = k ? this.lods[k - 1] : null, up = k < top ? this.lods[k + 1] : null;
+      const size = LODT * (2 << k), half = size / 2, q4 = size / 4, rin = this.lodR(k), rout = this.lodR(k + 1), dn = k ? this.lods[k - 1] : null, d2 = k > 1 ? this.lods[k - 2] : null, up = k < top ? this.lods[k + 1] : null;
       for (const l of m.values()) {
         const n = pass ? l.nt : l.no; if (!n) continue;
         const d0 = Math.hypot(Math.max(l.x0 - px, 0, px - l.x1), Math.max(l.z0 - pz, 0, pz - l.z1));
@@ -2117,16 +2166,17 @@ class Land {
         else {
           for (let j = 0; j < 4; j++) {
             const x0 = l.x0 + (j & 1) * half, z0 = l.z0 + (j >> 1) * half;
-            if (Math.hypot(Math.max(x0 - px, 0, px - x0 - half), Math.max(z0 - pz, 0, pz - z0 - half)) > rin * 1.06 || dn.has(ckey(x0 / half, z0 / half)) || (k === 1 && !coarse && fine(x0 / TILE, z0 / TILE))) mask |= 1 << j;
+            if (Math.hypot(Math.max(x0 - px, 0, px - x0 - half), Math.max(z0 - pz, 0, pz - z0 - half)) > rin * 1.06 || dn.has(ckey(x0 / half, z0 / half)) || (k === 1 && !coarse && fine(x0 / TILE, z0 / TILE))) mask |= LODQ16[1 << j];
+            else if (d2) for (let i = 0; i < 4; i++) { const x = x0 + (i & 1) * q4, z = z0 + (i >> 1) * q4; if (d2.has(ckey(x / q4, z / q4)) || (k === 2 && !coarse && fine(x / TILE, z / TILE))) mask |= 1 << ((j >> 1) * 2 + (i >> 1)) * 4 + (j & 1) * 2 + (i & 1); }
           }
           // in the far layer the 0.8 m level starts under the near one with no dither: the two are drawn at different resolutions,
           // so their dithers would not interleave. It reaches in past the farthest pixel of the finer side (5% of dither) and two
           // coarse pixels more, and the depth test keeps the nearer surface where both are
           if (mask) cin = ly === 2 && k === 1 ? -rin * (.95 - (this.farM || 0)) : rin;
-          if (mask === 15 && Math.hypot(Math.max(px - l.x0, l.x1 - px), Math.max(pz - l.z0, l.z1 - pz)) < Math.abs(cin) * (cin < 0 ? 1 : .94)) continue;
+          if (mask === 65535 && Math.hypot(Math.max(px - l.x0, l.x1 - px), Math.max(pz - l.z0, l.z1 - pz)) < Math.abs(cin) * (cin < 0 ? 1 : .94)) continue;
         }
         if (tk && !cam.take(n)) continue;
-        if (cut) { gl.uniform2f(u.uLod, cin, co ? rout : 1e9); gl.uniform3f(u.uLodQ, l.x0 + half, l.z0 + half, mask); }
+        if (cut) { gl.uniform2f(u.uLod, cin, co ? rout : 1e9); gl.uniform4f(u.uLodQ, l.x0 + half, l.z0 + half, mask, q4); }
         gl.uniformMatrix4fv(u.uModel, false, l.M); l.mesh.draw(pass ? l.no : 0, n);
       }
     }
@@ -2150,7 +2200,7 @@ class Land {
         }
         if (!k && !coarse && fine(l.x0 / TILE, l.z0 / TILE)) continue;
         if (tk && !cam.take(n)) continue;
-        if (cut) { gl.uniform2f(u.uLod, mask ? 1e9 : 0, 1e9); gl.uniform3f(u.uLodQ, l.x0 + half, l.z0 + half, mask); }
+        if (cut) { gl.uniform2f(u.uLod, mask ? 1e9 : 0, 1e9); gl.uniform4f(u.uLodQ, l.x0 + half, l.z0 + half, LODQ16[mask], half / 2); }
         gl.uniformMatrix4fv(u.uModel, false, l.M); l.mesh.draw(pass ? l.no : 0, n);
       }
     }
