@@ -1,23 +1,22 @@
-// Nobody is put into a seat in view (docs/ARCHITECTURE.md "One concept, one way"): the officers of the car that takes an arrested player
-// walk to the doors of their seats and get in by them (Law.backTick, Drive.board), and the car sets off when they are in (Law.dep).
-import S from './369.mjs';
-const FRZ = `window.frz = on => { const W = G.Walk; if (!W._u) { W._u = W.update; W.update = function (dt) { if (window.FRZ) return; return W._u.call(W, dt); }; } window.FRZ = on; return 1; }; 1`;
-// arrest(): a patrol car on the street by the gate, its two officers get out, one of them arrests the player, the car comes up and the
-// player is told to get in. till(f): on until f(officers still outside, the unit of the car) holds. side(a, pitch, zoom): the third
-// person view from a radians round the nose of the car, the world frozen
-const LIB = `window.arrest = () => { frz(0); const W = G.Walk, L = G.Law, w = W.w, p = W.p; G.Fp.on = false; W.night = false; W.dayT = 300; G.Wx.setMode(1); if (W.ride) { L.let = 1; G.Drive.exit(true); L.let = 0; } L.reset(w); W.keys = {};
-  const run = (s, f) => { for (let i = 0; i < s * 30; i++) { W.update(1 / 30); if (f && f()) return 1; } return 0; };
-  const [gx, gz] = L.gate(); p.fly = false; p.x = gx + 6; p.z = gz; p.y = G.Ground.road(p.x, p.z) + 1; run(1); L.wanted(); L.sta = L.station(p.x, p.z); L.next = 1e9;
-  const c = L.make('car_police', p.x + 16, p.z, -Math.PI / 2); if (!c) return 'no car'; G.Spawn.way(c, 'must'); L.cars.push(c); window.K = c;
-  L.out(c); run(6, () => L.cops.length === 2 && !L.cops.some(o => o.brd)); const o = L.cops[0]; if (!o) return 'nobody got out';
-  o.x = p.x + 1; o.z = p.z; o.y = p.y; L.arrest(o); run(90, () => L.st === 3);
-  return 'st ' + L.st + ', in the seats ' + K.units[0].crew.filter(q => q.cop).length + ', outside ' + L.cops.filter(q => q.cop === K).length + ', the car is on the leg ' + (K.lg && K.lg.k); };
-window.till = f => { frz(0); const W = G.Walk, L = G.Law, u = K.units[0]; let i = 0; for (; i < 2400; i++) { W.update(1 / 60); if (f(L.cops.filter(q => q.cop === K), u)) break; } return (i / 60).toFixed(1) + ' s, outside ' + L.cops.filter(q => q.cop === K).length + ', doors ' + (u.inst.dr || []).map(x => x.toFixed(2)) + ', the leg ' + (K.lg && K.lg.k) + ', v ' + K.v.toFixed(1); };
-window.side = (a, pitch, zoom) => { cam(K.yaw + Math.PI + a, pitch, zoom); const W = G.Walk; frz(0); W.update(1e-4); frz(1); return 1; }; 1`.replace(/\n/g, ' ');
-export default {
-  start: [...S.start, FRZ, LIB],
-  shots: [
-    { name: 'arrest-officers-at-their-doors', note: 1, title: '🚓 The arrested player is in the back seat, and the officers get in by their own doors: the door of a front seat is open and an officer steps through its opening while the car stands. They were put into the seats at once before', steps: ['arrest()', 'till((O, u) => O.some(q => q.brd && q.brd.m > .25 && q.brd.m < .6))', 'side(.5, -.2, 1.05)', 'wait:7000'] },
-    { name: 'arrest-car-sets-off', note: 1, title: '🚓 Both officers are in, the doors are shut, and only now the car sets off for the station', steps: ['till((O, u) => !O.length && K.lg && (K.lg.k === "go" || K.lg.k === "home") && K.v > 3)', 'side(.5, -.2, 1.05)', 'wait:6000'] },
-  ],
-};
+// Build 566: the finish of every building of a settlement (src/game/36_detail.js): gutters, downpipes, chimneys with pots, roof windows,
+// what stands on flat roofs, the landing and the canopy of a door
+import { game, TOWN, LOAD } from './lib.mjs';
+const run = secs => `(()=>{ const W=G.Walk,p=W.p,x=p.x,y=p.y,z=p.z,yw=p.yaw,pt=p.pitch; for(let i=0;i<30*${secs};i++){ W.update(1/30); p.x=x;p.y=y;p.z=z;p.vy=0;p.yaw=yw;p.pitch=pt; } return 1 })()`;
+// The building of the settlement of the home that fits `pick` (a JS arrow over (b, v, n): the building, its lowest volume with a door, the
+// boxes of its finish) and has the most boxes, seen from dist cells before the corner of its front, side cells along it, dy over the ground
+const cam = (pick, dist, dy, side) => `(()=>{ const w=G.Walk.w,T=w.T,S=G.Settle,D=G.Detail; let s=null; for(const q of S.over(T,-900,-900,900,900,[])){ const d=Math.hypot(q.x,q.z); if(!s||d<s.d) s=Object.assign(q,{d}); } if(!s) return 'no settlement';
+  const P=S.plan(w,s); let best=null; for(const b of P.bld){ const v=b.vols.find(v=>v.door>=0&&v.y0<=3&&!(v.F&&v.F.pr)); if(!v) continue; const n=D.plan(P,s,b).length/7; if(!(${pick})(b,v,n)) continue; if(!best||n>best.n) best={b,v,n}; } if(!best) return 'no such building';
+  const v=best.v, d=v.door, nx=[0,1,0,-1][d], nz=[-1,0,1,0][d], cx=(v.x0+v.x1)/2, cz=(v.z0+v.z1)/2, hw=(d&1?v.x1-v.x0:v.z1-v.z0)/2, W=G.Walk, p=W.p; W.night=false; W.dayT=400; p.fly=true;
+  p.x=cx+nx*(hw+${dist})-nz*(${side}); p.z=cz+nz*(hw+${dist})+nx*(${side}); p.y=s.y+${dy}; p.vy=0; p.yaw=Math.atan2(p.x-cx,p.z-cz); p.pitch=Math.atan2(s.y+v.y0+v.h*.7-p.y, Math.hypot(cx-p.x,cz-p.z)); return s.name+' '+s.style+' boxes '+best.n+' at '+[cx,cz].map(Math.round) })()`.replace(/\n/g, ' ');
+const shot = (name, note, title, pick, dist, dy, side) => ({ name, note, title, steps: [cam(pick, dist, dy, side), run(2), LOAD, 'wait:15000', LOAD, 'wait:8000'] });
+const scene = (id, seed, shots) => ({ id, start: [...game({ ...TOWN, site: ['town'] }, seed, true), '(()=>{ G.Fp.on = false; return 1 })()', cam('()=>1', 40, 30, 20), run(2), LOAD], shots });
+export default { scenes: [
+  scene('gable', 20261139, [
+    shot('gutters', 1, 'Gutters along the eaves and downpipes at the corners of a house with a gable roof', '(b,v)=>v.rt==="gable"&&v.h<60', 56, 30, 30),
+    shot('chimney', 2, 'A chimney on the ridge near the end wall, a metre over it, under a crown with clay pots', '(b,v)=>!!v.ch', 62, 62, 34),
+    shot('door', 3, 'The door of a home: a paved landing, a canopy, a lamp', '(b,v)=>!v.gf&&v.rt!=="flat"', 34, 14, 10),
+  ]),
+  scene('flat', 20261140, [
+    shot('roof', 1, 'On a flat roof: vent pipes, air conditioners, a dish, a roof light; a downpipe down the back wall', '(b,v)=>v.rt==="flat"&&v.par>0&&v.h<80', 60, 84, 40),
+  ]),
+].map(c => ({ w: 1180, h: 820, dpr: 2, ...c })) };
