@@ -96,8 +96,8 @@ const Crash = {
   // the blocks of a blow leave the world: one command of the history for the whole crash, the rubble flies to the ground around
   // (dust: everything bursts into splinters, as a stick under a wheel)
   smash(c, cells, x, z, yaw, sg, sp, dent, en, dust) {
-    const w = Walk.w, me = !!Walk.ride && (Walk.ride === c || Walk.ride.car === c);
-    if (me) Law.harm(cells, 4, 'crash');   // the player broke into somebody else's house: the police (79_law.js); an angry driver is not the player
+    const w = Walk.w, me = Drive.mine(c);
+    if (me) Law.harm(cells, 4, 'crash');   // the player at the wheel broke into somebody else's house: the police (79_law.js); an angry driver is not the player, with the player on a back seat too (Drive.mine)
     Net.cr = 1;   // playing together: the owner's record of this guest's actions marks it as a crash
     const ox = Math.floor(x), oz = Math.floor(z);
     // one command for the whole crash: the blows of the next moments join it

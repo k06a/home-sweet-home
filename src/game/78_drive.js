@@ -14,6 +14,7 @@ for (const id in CAR.cat) { const k = CAR.cat[id][0]; if (!TOWN_EMO[id]) TOWN_EM
 const DRIVE_SAY = [tr('😱 Ой-ой, потише!', '😱 Whoa, slow down!'), tr('🙀 Мы так не договаривались!', '🙀 This is not what we agreed on!'), tr('😵 Меня укачивает!', '😵 I am getting carsick!'),
   tr('🫣 Держитесь!', '🫣 Hold on!'), tr('😆 Ещё, ещё!', '😆 Again, again!'), tr('😬 Осторожнее на поворотах!', '😬 Easy on the turns!')];
 const DRIVE_STEP = 2;   // cells: a step the wheels climb (a kerb, a terrace of a hill); anything higher is hit (78_crash.js)
+const DRIVE_LIFT = 8;   // cells: how far up a driver of the game that is in blocks is lifted out of them (a hill, a kerb); deeper: the nearest free pose (Drive.unstick)
 const HORSE_STEP = 4, HORSE_JUMP = 6.2, HORSE_DRAFT = 6, HORSE_SWIM = 13;   // cells: a ledge the horse steps over, how high its jump lifts it, how deep it sits in the water when it swims; and its speed there
 const CAMEL_JUMP = 3.4, CAMEL_KNEEL = 4.8, CAMEL_T = 2.6;   // cells: a camel only hops over a low wall; how far its body sinks when it kneels (the belly on the ground); seconds to kneel, take the rider on or off and rise
 const _wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
@@ -29,6 +30,9 @@ const Drive = {
   // out to swim) and nobody gets in (find). A horse or a camel swims, a boat floats, a dragon or a plane flies: they never sink
   sunk(u) { if (Veh.has(u, 'dry') || this.steed(u)) return false; return this.wet(u.x, u.y + (u.veh.hip || 8) / 4 + 1, u.z); },
   solo(u) { return Veh.has(u.id, 'solo') || !!(u.veh && u.veh.glide); },
+  // is the player at the wheel of c (a vehicle or a unit of one)? What a vehicle does is the deed of whoever steers it: a passenger of a taxi, of a
+  // bus or of somebody else's car answers for nothing its driver does (Crash.smash, 79_law.js)
+  mine(c) { const u = Walk.ride, v = u && u.car; return !!v && (u === c || v === c || c.car === v) && v.mode === 'you' && Walk.seat === 0; },
   // ---- which seat is within reach ----
   find(p) {
     let best = null, bd = 4;
@@ -375,8 +379,9 @@ const Drive = {
   },
   // the brink: would a vehicle on wheels at (x, z, yaw) stand with a wheel in the water or over an edge (the ground fallen away more than a
   // metre under a corner or an end of its body)? Only where the land is made (elsewhere nothing is known). The drivers of the game never
-  // roll into either (Pilot.drive, Pilot.safe, Pilot.manIn feel along the way they take to stop)
-  brink(c, x, z, yaw) {
+  // roll into either (Pilot.drive, Pilot.safe, Pilot.manIn feel along the way they take to stop). deep: only water that stands up to the
+  // seats there (the measure of Drive.sunk) — what a vehicle with its wheels in the water already still keeps out of (Pilot.edge)
+  brink(c, x, z, yaw, deep) {
     const w = Walk.w; if (!w || !this.wheels(c)) return false;
     for (const u of c.units) {
       const [ux, uz, uy, us, uc, sl] = this.upose(c, u, x, z, yaw), hl = Math.max(.3, u.len / 2 - .5), hw = Math.max(.2, u.wid / 2 - .5);
@@ -385,8 +390,8 @@ const Drive = {
         const gy = uy - sl * a, X = Math.floor(px), Z = Math.floor(pz);
         if (w.solid(X, Math.floor(gy) + 2, Z)) continue;   // a wall there (or a bank higher than a kerb): the physics' business, not a drop
         const g = Ground.cell(w, X, Z, Math.floor(gy) + 3, Math.floor(gy) - 4);
-        if (g < 0) return true;
-        const id = w.get(X, g, Z); if (id && w.transp[id] === 2) return true;
+        if (g < 0) { if (deep) continue; return true; }
+        const id = w.get(X, g + (deep ? Math.floor((u.veh.hip || 8) / 4 + 1) : 0), Z); if (id && w.transp[id] === 2) return true;
       }
     }
     return false;
@@ -484,9 +489,12 @@ const Drive = {
     c.y = o[0]; c.tilt = o[1]; c.bank = o[2]; return false;
   },
   // out of the blocks: straight up to the first height where the body is free (onto the hill it got into), at most to the top of the world
-  unstick(c) {
+  // lim: at most that many cells up (a driver of the game that drove into blocks is in a hill or on a kerb, or else in a building: straight
+  // up out of a building is its roof, and nothing of the ways belongs there; the nearest free pose of its own level instead, Occ.fit)
+  unstick(c, lim) {
     if (this.settle(c)) return true;
-    const y0 = c.y; c.tilt = 0; if (!c.veh.lean) c.bank = 0; c.tw = c.bw = 0; c.sg = null;
+    const y0 = c.y, t0 = c.tilt, top = lim ? Math.min(LSY, y0 + lim + 1) : LSY; c.tilt = 0; if (!c.veh.lean) c.bank = 0; c.tw = c.bw = 0; c.sg = null;
+    if (lim) { let k = 1; for (; y0 + k < top; k++) { c.y = Math.floor(y0) + k; if (!this.buried(c, c.x, c.z, c.yaw, 1)) { c.vy = 0; return true; } } c.y = y0; c.tilt = t0; if (Occ.fit(c, { R: 24 })) { c.v = 0; c.vy = 0; return true; } return false; }
     for (let k = 1; y0 + k < LSY; k++) { c.y = Math.floor(y0) + k; if (!this.buried(c, c.x, c.z, c.yaw, 1)) { c.vy = 0; return true; } }
     c.y = y0; return false;
   },
@@ -498,7 +506,7 @@ const Drive = {
     // not stand well (uneven ground, an edge) may still move, but only to where its body is not in the blocks either: a wall or a hill is
     // never passed through, it is hit (Crash.hit) and broken or not by the energy of the blow
     // (the driver of the traffic looks a few times a second: a block put on a car that drives on is rare, and the look is not cheap)
-    if (!c.ghost && (c.mode === 'you' || (c.buT = (c.buT || 0) - dt) <= 0) && this.buried(c, c.x, c.z, c.yaw, 1)) this.unstick(c); if (c.buT <= 0) c.buT = .25;
+    if (!c.ghost && (c.mode === 'you' || (c.buT = (c.buT || 0) - dt) <= 0) && this.buried(c, c.x, c.z, c.yaw, 1)) this.unstick(c, c.mode === 'you' ? 0 : DRIVE_LIFT); if (c.buT <= 0) c.buT = .25;
     // stuck: the body does not stand well where it is already (worked out only when the way ahead is not free). (worldFree looks at the
     // space above the ground under each point; the body of a vehicle half way up a kerb stands higher than that ground, so a lintel or an
     // eave just above it is checked on the body itself: buried)
@@ -513,7 +521,7 @@ const Drive = {
     if (!d) return;
     // in blocks where it stands: the blocks came to it (an undo put the ground back, something was built round it) between two looks of
     // its driver. It is put out of them; it does not break its way out (a crash nobody drove into)
-    if (!c.ghost && c.mode !== 'you' && this.buried(c, c.x, c.z, c.yaw, 1)) { this.unstick(c); c.buT = .25; return; }
+    if (!c.ghost && c.mode !== 'you' && this.buried(c, c.x, c.z, c.yaw, 1)) { this.unstick(c, DRIVE_LIFT); c.buT = .25; return; }
     // fast and heavy enough: straight through it (78_crash.js)
     const h = c.ghost ? 0 : Crash.hit(c, c.x + fx * d, c.z + fz * d, ny);
     if (h === 1 && ok(c.x + fx * d, c.z + fz * d, ny)) { c.yaw = ny; c.x += fx * d; c.z += fz * d; c.scrape = 0; return; }

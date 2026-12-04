@@ -12,10 +12,12 @@
 // Nothing is stored: a way is recomputed from the world whenever it is needed, the world itself stays the only source of truth.
 const NAV_PIT = { min: 3, max: 16, out: 6 };   // cells: the ledge a body scrambles onto out of a pit it fell into is no lower and no higher than these; `out` cells off its rim the pit is behind it (Nav.pit)
 const NAV_N = 96, NAV_PER = 2, NAV_MAX = 2600;   // window side in cells, searches per frame, nodes a search may open
+const NAV_FAR = { s: 448, m: 40, n: 24000 };   // the far plan (Nav.far): the widest window in cells, the room round the two points, nodes it may open
 const Nav = {
   w: null, left: NAV_PER, n: 0, ms: 0, stamp: 0, bodies: [], bn: 0, t: 0, fms: 0,   // fms — milliseconds the searches of this frame took (no new search after 3)
   H: new Int16Array(NAV_N * NAV_N), ok: new Uint8Array(NAV_N * NAV_N), st: new Uint16Array(NAV_N * NAV_N), cl: new Uint16Array(NAV_N * NAV_N),
   g: new Float32Array(NAV_N * NAV_N), from: new Int16Array(NAV_N * NAV_N), op: new Uint16Array(NAV_N * NAV_N), ld: new Uint8Array(64),
+  N: NAV_N, ls: 8,   // the side of the window being searched and the stride of ld (its columns of 16 cells): those of a frame's search, or of a far plan while it runs
   reset(w) { this.w = w; this.bodies = []; this.bn = 0; this.left = NAV_PER; this.kn = 0; if (w) w.ed = []; },
   // what a body needs: up/dn — the step it takes up and down, hh — its height, r — free cells it needs around itself, l — how far ahead of itself it looks,
   // ju/jd — how high it climbs or jumps and how deep it jumps down when walking does not get it there (only along a way that was searched for)
@@ -64,7 +66,7 @@ const Nav = {
   hq(q, y) {
     if (this.st[q] !== this.stamp) {
       this.st[q] = this.stamp; this.ok[q] = 0;
-      const X = this.ox + q % NAV_N, Z = this.oz + ((q / NAV_N) | 0), k = ((Z >> 4) - (this.oz >> 4)) * 8 + (X >> 4) - (this.ox >> 4); let l = this.ld[k];
+      const N = this.N, X = this.ox + q % N, Z = this.oz + ((q / N) | 0), k = ((Z >> 4) - (this.oz >> 4)) * this.ls + (X >> 4) - (this.ox >> 4); let l = this.ld[k];
       if (!l) l = this.ld[k] = this.loaded(X, Z) ? 1 : 2;
       this.H[q] = l === 1 ? this.feet(X, Z, y, this.o, 1) : -1;
     }
@@ -76,8 +78,8 @@ const Nav = {
     if (o.r) {
       let k = this.ok[q];
       if (!k) {
-        k = 1; const ix = q % NAV_N, iz = (q / NAV_N) | 0, r = o.r;
-        for (let b = -r; b <= r && k === 1; b++) for (let a = -r; a <= r; a++) { const x = ix + a, z = iz + b; if (x < 0 || z < 0 || x >= NAV_N || z >= NAV_N) continue; const n = this.hq(z * NAV_N + x, h); if (n < 0 || (o.ju ? n > h + o.ju : Math.abs(n - h) > 1)) { k = 2; break; } }
+        k = 1; const N = this.N, ix = q % N, iz = (q / N) | 0, r = o.r;
+        for (let b = -r; b <= r && k === 1; b++) for (let a = -r; a <= r; a++) { const x = ix + a, z = iz + b; if (x < 0 || z < 0 || x >= N || z >= N) continue; const n = this.hq(z * N + x, h); if (n < 0 || (o.ju ? n > h + o.ju : Math.abs(n - h) > 1)) { k = 2; break; } }
         this.ok[q] = k;
       }
       if (k === 2) return -1;
@@ -87,17 +89,18 @@ const Nav = {
   // a straight walk (no jumps) from (x0, z0) at height y to (x1, z1), in window coordinates?
   // (a diagonal step needs one of the two cells beside it: no slipping between two blocks that meet at a corner)
   line(x0, z0, y, x1, z1) {
-    const o = this.o, n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) * 3); let px = Math.floor(x0), pz = Math.floor(z0);
+    const o = this.o, N = this.N, n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) * 3); let px = Math.floor(x0), pz = Math.floor(z0);
     for (let i = 1; i <= n; i++) {
-      const t = i / n, x = Math.floor(x0 + (x1 - x0) * t), z = Math.floor(z0 + (z1 - z0) * t); if (x < 0 || z < 0 || x >= NAV_N || z >= NAV_N) return false;
+      const t = i / n, x = Math.floor(x0 + (x1 - x0) * t), z = Math.floor(z0 + (z1 - z0) * t); if (x < 0 || z < 0 || x >= N || z >= N) return false;
       if (x === px && z === pz) continue;
-      if (x !== px && z !== pz && this.node(pz * NAV_N + x, y) < 0 && this.node(z * NAV_N + px, y) < 0) return false;
-      const h = this.node(z * NAV_N + x, y); if (h < 0 || h > y + o.up || h < y - o.dn) return false; y = h; px = x; pz = z;
+      if (x !== px && z !== pz && this.node(pz * N + x, y) < 0 && this.node(z * N + px, y) < 0) return false;
+      const h = this.node(z * N + x, y); if (h < 0 || h > y + o.up || h < y - o.dn) return false; y = h; px = x; pz = z;
     }
     return true;
   },
   // The way from (x0, y0, z0) to (x1, z1) for a body o: a list of [x, z] points to walk through (the first is not the start).
-  // list.part — the goal itself cannot be reached, the way ends as near to it as one can get. null — no way at all,
+  // list.part — the goal itself cannot be reached, the way ends as near to it as one can get (list.shut — and no search would find more:
+  // all a walker gets to was looked at). null — no way at all,
   // undefined — not now (the searches of this frame are used up, ask again)
   find(x0, y0, z0, x1, z1, o) {
     if (this.left <= 0 || this.fms > 3) return undefined; this.left--;
@@ -105,7 +108,13 @@ const Nav = {
     { const dx = x1 - x0, dz = z1 - z0, d = Math.hypot(dx, dz); if (d > half * 1.6) { x1 = x0 + dx / d * half * 1.6; z1 = z0 + dz / d * half * 1.6; far = true; } }   // too far for one window: as far as it reaches
     this.ox = Math.floor((x0 + x1) / 2) - N / 2; this.oz = Math.floor((z0 + z1) / 2) - N / 2; this.o = o; this.ld.fill(0);
     if (++this.stamp > 65000) { this.stamp = 1; this.st.fill(0); this.cl.fill(0); this.op.fill(0); }
-    const stamp = this.stamp, cl = this.cl, op = this.op, g = this.g, from = this.from, H = this.H;
+    const out = this.seek(x0, y0, z0, x1, z1, o, far, NAV_MAX);
+    { const dt = now() - t0; this.n++; this.ms += dt; this.fms += dt; }
+    return out;
+  },
+  // the search itself, in the window that is set (this.N, ox, oz, the arrays): A* over the cells a body o steps onto, up to `max` nodes
+  seek(x0, y0, z0, x1, z1, o, far, max) {
+    const N = this.N, stamp = this.stamp, cl = this.cl, op = this.op, g = this.g, from = this.from, H = this.H;
     const sx = Math.floor(x0) - this.ox, sz = Math.floor(z0) - this.oz, bx = clamp(Math.floor(x1) - this.ox, 0, N - 1), bz = clamp(Math.floor(z1) - this.oz, 0, N - 1), a = sz * N + sx, b = bz * N + bx;
     // the start cell is taken as it is: the body stands there whatever is around
     const ys = this.hq(a, Math.floor(y0 + .01)); if (ys < 0) { H[a] = Math.floor(y0 + .01); } this.ok[a] = 1;
@@ -117,7 +126,7 @@ const Nav = {
       const pop = () => { const top = heap[0], n = heap.pop(), k = hk.pop(), len = heap.length; if (len) { let i = 0; for (;;) { let q = 2 * i + 1; if (q >= len) break; if (q + 1 < len && hk[q + 1] < hk[q]) q++; if (hk[q] >= k) break; heap[i] = heap[q]; hk[i] = hk[q]; i = q; } heap[i] = n; hk[i] = k; } return top; };
       const est = (x, z) => { const hx = Math.abs(x - bx), hz = Math.abs(z - bz); return 1.15 * (Math.max(hx, hz) + .414 * Math.min(hx, hz)); };
       let best = a, be = est(sx, sz), found = false;
-      for (let it = 0; heap.length && it < NAV_MAX; it++) {
+      for (let it = 0; heap.length && it < max; it++) {
         const n = pop(); if (cl[n] === stamp) continue; cl[n] = stamp;
         if (n === b) { found = true; best = n; break; }
         const nx = n % N, nz = (n / N) | 0, gn = g[n], hn = H[n];
@@ -136,9 +145,26 @@ const Nav = {
         // pull the string: a point is dropped while the straight walk past it is free
         out = []; let i = 0;
         while (i < C.length - 1) { let j = Math.min(C.length - 1, i + 48); const px = C[i] % N + .5, pz = ((C[i] / N) | 0) + .5; while (j > i + 1 && !this.line(px, pz, H[C[i]], C[j] % N + .5, ((C[j] / N) | 0) + .5)) j--; out.push([C[j] % N + .5 + this.ox, ((C[j] / N) | 0) + .5 + this.oz]); i = j; }
-        if (found && !far) out[out.length - 1] = [x1, z1]; else out.part = true;
+        if (found && !far) out[out.length - 1] = [x1, z1]; else { out.part = true; if (!found && !heap.length) out.shut = true; }   // shut: every cell a walker gets to from here was looked at, the goal is not among them
       }
     }
+    return out;
+  },
+  // ---- the far plan ----
+  // The way of a walker to a point too far for the window of a frame, where no generator gives a plan (an officer who leads somebody out
+  // of a yard, round a house, to the road): the same search by the same step (seek), once, in a window of its own that holds both points
+  // and NAV_FAR.m cells round them. The answer is as find gives it: the corners of the way, each leg a straight walk; list.part — the
+  // goal is not reached and the way ends as near to it as a walker gets; null — not a step. Asked once per goal, never every frame
+  far(x0, y0, z0, x1, z1, o) {
+    const t0 = now(), F = NAV_FAR; let far = false;
+    { const dx = x1 - x0, dz = z1 - z0, d = Math.hypot(dx, dz), lim = F.s - 2 * F.m; if (d > lim) { x1 = x0 + dx / d * lim; z1 = z0 + dz / d * lim; far = true; } }
+    const N = Math.min(F.s, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0))) + 2 * F.m), n = N * N, ls = (N >> 4) + 2;
+    const sv = [this.N, this.ls, this.H, this.ok, this.st, this.cl, this.g, this.from, this.op, this.ld, this.stamp, this.ox, this.oz, this.o];
+    this.N = N; this.ls = ls; this.H = new Int16Array(n); this.ok = new Uint8Array(n); this.st = new Uint16Array(n); this.cl = new Uint16Array(n); this.g = new Float32Array(n); this.from = new Int32Array(n); this.op = new Uint16Array(n); this.ld = new Uint8Array(ls * ls);
+    this.stamp = 1; this.ox = Math.floor((x0 + x1) / 2) - (N >> 1); this.oz = Math.floor((z0 + z1) / 2) - (N >> 1); this.o = o;
+    let out = null;
+    try { out = this.seek(x0, y0, z0, x1, z1, o, far, F.n); }
+    finally { [this.N, this.ls, this.H, this.ok, this.st, this.cl, this.g, this.from, this.op, this.ld, this.stamp, this.ox, this.oz, this.o] = sv; }
     { const dt = now() - t0; this.n++; this.ms += dt; this.fms += dt; }
     return out;
   },

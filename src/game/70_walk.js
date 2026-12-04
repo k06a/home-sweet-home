@@ -1035,6 +1035,9 @@ const Walk = {
     if (BigMap.scr() && !BigMap.play && ml > .05) BigMap.setPlay(true);   // the map just to look at (👁) does not walk: moving turns it into play from above (🎮)
     if (BigMap.scr()) { [mx, mz] = BigMap.steer(mx, mz, dt); ml = Math.min(1, Math.hypot(mx, mz)); }   // the map is open (north up): up on the screen is up (73_minimap_big.js)
     if (Law.frozen()) { mx = mz = ml = 0; this.jumpQ = false; this.jumpBuf = 0; }   // in the hands of the police (79_law.js)
+    // led by the hand (Walk.pull = [wx, wz, pace 0…1], set every frame by whoever leads: an officer who takes the player to a car): the
+    // stick is theirs for that frame, and the player's own step takes the body there (walls, steps and water as for any walk of theirs)
+    if (this.pull) { const [wx, wz, f] = this.pull, s0 = Math.sin(p.yaw), c0 = Math.cos(p.yaw); this.pull = null; if (!this.ride && !Sit.on && !p.fly) { mz = f * (s0 * wx + c0 * wz); mx = f * (s0 * wz - c0 * wx); ml = f; } }
     if (this.ride) { Drive.input(mx, mz, dt); mx = mz = ml = 0; if (this.jumpQ || k.Space || k.jump) Drive.jq = .2; }   // seated: the keys are the pedals and the wheel, the stick is where to go (Drive.input, 73_aim.js)
     if (Sit.on) { Sit.input(ml, this.jumpQ || k.hold_up || k.Space || k.jump); mx = mz = ml = 0; this.jumpQ = false; }   // on a seat: the joystick or a jump stands the player up (see 78_sit.js)
     const led = !!this.leader(); if (led) { mx = mz = ml = 0; this.jumpQ = false; }   // led between the check-in desk and the plane seat (77_plane.js): the walk moves the player

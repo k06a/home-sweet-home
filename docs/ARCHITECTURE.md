@@ -270,6 +270,38 @@ General rules that come out of Anton's remarks and measurements. Each names the 
   own, the prisoner of a helicopter is winched up by a rule of its own, a player on another device is placed. `tools/board.test.mjs`
   walks `Walk.lead` over two ways (pace, leg, height, heading, the end) and fails on a file that leads the player without it and on
   an arrest that seats the officers; `LAW=d node tools/law.test.mjs` watches the arrest in the built game.
+- **An arrest is work done together, on everybody's own feet.** Nobody stands and waits for a state to pass. The officer who has hold
+  of the player steps round to their back and puts the handcuffs on from there, then walks them to the car: the player goes on their
+  own feet behind the officer's trail (`Law.escort`, `Walk.pull`), by the gate of a lot and round a house, along a far plan where no
+  generator gives a way (`Nav.far`: the search of `Nav.find` in a window of its own, up to 448 cells). The nearest usable car comes to
+  them along the roads and stops in its lane abeam of them (`Law.meet`, a `near` way), the prisoner gets in by the door of a free back
+  seat, the officers by theirs, and the car stands until its crew is in. A car that has nothing left to come for turns back the moment
+  the arrest is made (`Law.home`), so the street by it stays free. Nothing of it lasts for ever: an escort that gets nowhere and a ride
+  that leaves no place behind for `LAW.stall` seconds end in a black moment (`Law.cut`, `Law.ashore`). `LAW=d` cases 11–14.
+- **One body, one law at a time.** Two systems that each put the player somewhere every frame make them flicker between two places: a
+  car under water put the player out (`Drive.drown`) and the ride put them back in. Whoever takes somebody out wins, and the holder
+  changes its own state (`Law.cut`: the ride is over). And no driver of the game rolls on to where the water is up to the seats: with
+  its wheels wet already it still keeps out of the deep (`Pilot.edge`, `Drive.brink(…, deep)`). `LAW=d` cases 15–16.
+- **A walk with a goal goes round the vehicles that stand.** Every vehicle is a row of discs for the crowd (`Nav.crowd`), and a push
+  out of them has a part along the body: a walker whose goal is behind a car or beside its far door slid along it for ever. Whoever
+  walks to a door or leads somebody asks `Law.past` (`Law.round`: to the corner of the box of the vehicle, then on), and a place to
+  stand by a door is outside that ring (`Law.stand`). `LAW=d` case 14b walks 144 such ways.
+- **What a vehicle does is the deed of whoever is at its wheel.** `Drive.mine(c)`: the player rides in `c`, in the driver's seat, and
+  drives it. A passenger of a taxi, of a bus or of a car somebody else drives answers for nothing it breaks (`Crash.smash` asks
+  `Drive.mine`, never "is the player inside"). Whatever blames or rewards for a deed done with a vehicle asks the same. `LAW=e` case 17.
+- **Taken out of a vehicle is still out by its door.** Caught in a vehicle, the player gets out by the door of their seat on their own
+  feet (`Law.unseat` → `Drive.exit`: the vehicle stands, a taxi too, the door opens, they step down beside it) and the handcuffs wait
+  for it. At once only where no door opens there (the chair of a lift, a train between stations, a plane, another player's vehicle)
+  and under a black moment. `LAW=e` case 18.
+- **A place many vehicles come to is a kerb of a street, never a point at a door.** The cars of a police station stand at, leave from
+  and come back to the nearest point of a street a car takes, in its kerb lane and along it (`Law.station`: `kerb`, `yaw`, `lane`;
+  `Law.kerbEnd` gives a way its end there, with room to straighten up after a turn into it). A point nine cells out of the door was
+  shorter than a car: one made there stood with its nose in the wall, the next ones inside it. A car that can wait is never made
+  anyway (`'must'`): it comes out when the start of its way is free, the cars of one station one after another (`Law.emerge`: the
+  place itself, then the nearest free pose). A driver of the game whose way starts behind it turns round by a manoeuvre, as a taxi
+  does (`Law.facing` / `Law.turn`: `Pilot.job`, `Pilot.man`), never in a wide loop over whatever is there; and one that is in blocks all
+  the same is lifted a kerb or a bank at most, else put at the nearest free pose of its own level (`Drive.unstick(c, DRIVE_LIFT)`):
+  straight up out of a building is its roof. `LAW=e` case 19.
 - **The ground is asked in one place: `Ground` (`71_ground.js`).** The height a foot, a paw or a wheel stands on is found by
   `Ground.at(x, z, y, o)` and nowhere else; no module walks down a column of blocks by itself. Who asks says what it needs as data, never
   as code: `GROUND.walk` (a floor within a step or two, or the bottom of a pit; the default), `GROUND.sink`, `GROUND.roll`, `GROUND.fly`,

@@ -253,11 +253,14 @@ const Pilot = {
     return [thr, st];
   },
   // would the car, rolling on (sg: forward 1, back -1) as far as it takes to stop with its wheel as it is, come to the water or an edge
-  // (Drive.brink) where it is not at one now: at most eight poses along the way, the end always among them
+  // (Drive.brink) where it is not at one now: at most eight poses along the way, the end always among them. A car that is at one already
+  // (a puddle, a ford, a flooded street, a kerb over the water) rolls on, out of it or along it, but never to where the water stands up
+  // to its seats: nobody drives a car under water (one that is under already is nobody's to hold)
   edge(c, sg) {
-    if (!Drive.wheels(c) || Drive.brink(c, c.x, c.z, c.yaw)) return false;
+    if (!Drive.wheels(c)) return false;
+    const at = Drive.brink(c, c.x, c.z, c.yaw) ? 1 : 0; if (at && Drive.brink(c, c.x, c.z, c.yaw, 1)) return false;
     const v = Math.abs(c.v), d = sg * (v * .3 + v * v / Vcls.get(c).brk + 1.5), P = this.arc(c, d, null, 2, 8);
-    for (let i = 0; i < P.length; i += 3) if (Drive.brink(c, P[i], P[i + 1], P[i + 2])) return true;
+    for (let i = 0; i < P.length; i += 3) if (Drive.brink(c, P[i], P[i + 1], P[i + 2], at)) return true;
     return false;
   },
   // the poses along the arc the car rolls with its wheel as it is, every cell and a half up to d (signed) on: does hit(x, z, yaw) say yes at any?

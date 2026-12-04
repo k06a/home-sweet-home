@@ -139,7 +139,7 @@ const Taxi = {
     if (L.tq > 0) L.tq -= dt;
     if (c.tm || c.tj || this.facing(c, L)) return this.turn(c, L, dt);   // the way on starts the other way round: turn round first
     const l = L.l, ah = Navi.at(l, L.s + 14); let db = ah.yaw - c.yaw; db = Math.atan2(Math.sin(db), Math.cos(db));
-    const rest = l.L - L.s, out = Drive.halt && Walk.ride === this.unit();
+    const rest = l.L - L.s, out = (Drive.halt || Drive.tr && Drive.tr.k === 'out' || Law.st === 2) && Walk.ride === this.unit();   // (it stands while its passenger steps out, and for the police)
     // the ride: up to TAXI.top where the road ahead runs straight (TAXI.look cells), the town pace in bends
     let V = L.V; if (L.k === 'go') { let bm = 0; for (const d of [40, 80, 120, TAXI.look]) { const b = Navi.at(l, L.s + d).yaw - c.yaw; bm = Math.max(bm, Math.abs(Math.atan2(Math.sin(b), Math.cos(b)))); } V += (TAXI.top - V) * clamp(1 - bm / .35, 0, 1); }
     // what is ahead (Town.ahead): cars and the player on the way, walls, and with the player inside the land not made yet; the taxi brakes in

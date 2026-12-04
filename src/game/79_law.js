@@ -9,13 +9,17 @@
 // air, and more of them every minute. The player's own lot is theirs: nothing done there is a crime. Every player has their own record: the police of a device hunt the player
 // of that device only. All of it is a handful of numbers; the officers are a few bodies, simulated only while they hunt.
 const LAW = {
-  every: 60, cars: 10, near: 24, come: 70, ride: 100, fetch: 30, run: 15.5, catch: 2.4, lose: 240, see: 70, cell: 180, parole: 180, alarm: 6, far: 600,
+  every: 60, cars: 10, near: 24, come: 70, ride: 100, run: 15.5, catch: 2.4, lose: 240, see: 70, cell: 180, parole: 180, alarm: 6, far: 600,
   // the roads: a car drives the whole of its way, from the station to the player and back (nothing appears half way, no black moment on a
   // ride); it stops on the road when the player is more than `off` cells from it (the officers run the rest); a leaving car is gone `gone`
   // cells away. A real car of its class (its engine, its brakes, Vcls); it takes the bends as every driver does (Pilot.bend), leaning on
   // the tyres up to `bend` cells/s²; a car standing in its way is pushed aside at `push` cells/s after a second (houses, walls and people
   // never: it stops and goes round)
   off: 150, gone: 900, bend: 45, push: 7,
+  // the arrest: the handcuffs go on `cuffT` seconds after the officer has hold of the player, then the officer walks them at `walk` cells a
+  // second, the player `hold` cells behind, to the car; the car comes along the roads to within `meet` cells of the point of the road
+  // nearest to them and waits. An escort that gets nowhere for `stuck` seconds, or an arrest older than `late`: a black moment
+  cuffT: 1.6, walk: 8, hold: 2.5, meet: 30, stuck: 12, late: 240, stall: 40,
   // the cars race from the station so that they arrive within `dash` seconds, at up to `top` cells a second; waves grow by a car a minute up to
   dash: 45, top: 170, wave: 5, max: 9, grab: 2,
   // the helicopter after the last car: a SWAT team of four, faster on foot and on walls; it flies at hUp cells over the ground, lets the
@@ -36,6 +40,7 @@ const LAW_NAT = [MAT.grass, MAT.dirt, MAT.sand, MAT.leaves, MAT.petal, MAT.water
 const LAW_COP = { up: 1, dn: 2, ju: 3, jd: 10, hh: 8, r: 1, l: .7 };
 // a SWAT officer: the same, jumps down 15
 const LAW_SW = { up: 1, dn: 2, ju: 3, jd: 15, hh: 8, r: 1, l: .7 };
+const LAW_ESC = { up: 1, dn: 2, hh: 8, r: 1, l: .7 };   // an officer who walks a prisoner: where the player's own step follows (no climbing, no jumps)
 // what the inmates say, one line after another
 const LAW_TALK = [
   tr('Ну что, новенький? За что тебя?', 'Well, new guy? What are you in for?'),
@@ -57,7 +62,7 @@ const Law = {
   reset(w) {
     for (const c of this.cars) { const i = Town.cars.indexOf(c); if (i >= 0) Town.cars.splice(i, 1); }
     for (const E of this.rem.values()) for (const o of E.m.values()) this.unRem(o);
-    this.st = 0; this.t = 0; this.cars = []; this.cops = []; this.H = null; this.air = []; this.m = 'foot'; this.sent = 0; this.units = []; this.ins = []; this.cuff = false; this.let = 0; this.fade = null; this.alarm = null; this.sta = null; this.pend = null; this.dep = null; this.lift = null; this.inH = 0; this.up = 0; this.rem = new Map(); this.rh = []; this.rp = [];
+    this.st = 0; this.t = 0; this.cars = []; this.cops = []; this.H = null; this.air = []; this.m = 'foot'; this.sent = 0; this.units = []; this.ins = []; this.cuff = false; this.let = 0; this.fade = null; this.alarm = null; this.sta = null; this.pend = null; this.dep = null; this.esc = null; this.bs = 2; this.stl = 0; this.lift = null; this.inH = 0; this.up = 0; this.rem = new Map(); this.rh = []; this.rp = [];
     this.R = RNG(((w && w.seed | 0) ^ 0x1a77) >>> 0); this.ui();
   },
   // ---- what the rest of the game asks ----
@@ -173,7 +178,13 @@ const Law = {
     for (const [, s] of all.slice(0, 4)) {
       const P = Settle.plan(w, s), sh = P && P.shops.find(q => q.kind === 'police'); if (!sh) continue;
       const sd = [[0, -1], [1, 0], [0, 1], [-1, 0]][sh.dir & 3];
-      return { s, P, sh, name: s.name, x: sh.x + sd[0] * 9, z: sh.z + sd[1] * 9, dx: sd[0], dz: sd[1] };
+      // where its cars stand, set out from and come back to: the kerb, the nearest point of a street a car takes (Navi.near), along that
+      // street. Never the door: a car is longer than the forecourt is deep, one made there stood with its nose in the wall, the next ones
+      // inside it. A plan with no street net: out of the door by more than half a car, along the front
+      let x = sh.x + sd[0] * 14, z = sh.z + sd[1] * 14, yaw = Math.atan2(-sd[1], sd[0]), kerb = 0, lane = 0; const G = Navi.tg(P, s.kind);
+      if (G) { let b = null; for (const o of Navi.near(G, sh.x + sd[0] * 9, sh.z + sd[1] * 9, true).values()) if (!b || o.d < b.d) b = o;
+        if (b && b.d < 60) { const e = G.E[b.e], p = G.N[e.a], q = G.N[e.b]; x = b.x; z = b.z; yaw = Math.atan2(q.x - p.x, q.z - p.z); kerb = 1; lane = e.p ? Street.lane(e.p, 0) : Math.max(0, Math.min(e.w / 2, e.w - 4.4, NAVI_LANE)); } }
+      return { s, P, sh, name: s.name, x, z, yaw, kerb, lane, dx: sd[0], dz: sd[1] };
     }
     return null;
   },
@@ -196,9 +207,29 @@ const Law = {
     let dx = B && B.d > LAW.near ? B.x - p.x : S ? S.x - p.x : 1, dz = B && B.d > LAW.near ? B.z - p.z : S ? S.z - p.z : 0; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
     const n = this.cars.length, a = (n % 3 - 1) * .5, ex = dx * Math.cos(a) - dz * Math.sin(a), ez = dx * Math.sin(a) + dz * Math.cos(a);
     let bx = p.x + ex * LAW.near, bz = p.z + ez * LAW.near; if (B && B.d > LAW.off) { bx = B.x - dx * 6 * (n % 3 - 1); bz = B.z - dz * 6 * (n % 3 - 1); }
-    const ax = S ? S.x : bx + ex * LAW.far, az = S ? S.z : bz + ez * LAW.far, c = this.make('car_police', ax, az, Math.atan2(-ex, -ez)); if (!c) return;
+    const ax = S ? S.x : bx + ex * LAW.far, az = S ? S.z : bz + ez * LAW.far, c = this.make('car_police', ax, az, S ? S.yaw : Math.atan2(-ex, -ez)); if (!c) return;
     c.hid = 1; this.road(c, 'come', bx, bz, LAW.come, 0, LAW.dash);
     this.cars.push(c); this.sent++;
+  },
+  // A way that ends (end 1) or starts (end 0) at the kerb of the station S: that end is in the kerb lane of its street, along the street, in
+  // the direction the car travels there (the lane on the right of it). A way that meets the street from the side takes the near lane, as a
+  // car that turns right does, and ends a car's length further on (it starts as much before): a turn needs room to straighten up. The
+  // points of the way within reach of the kerb give way to the two of the lane: its last 14 cells
+  kerbEnd(raw, S, end) {
+    const n = raw.length, dx = Math.sin(S.yaw), dz = Math.cos(S.yaw), o = S.lane, far = q => Math.hypot(q[0] - S.x, q[1] - S.z) > o + 10;
+    let i = end ? n - 2 : 1; while (end ? i > 0 && !far(raw[i]) : i < n - 1 && !far(raw[i])) i += end ? -1 : 1;
+    const a = raw[i], t = (a[0] - S.x) * dx + (a[1] - S.z) * dz, al = end ? -t : t, sd = (a[0] - S.x) * -dz + (a[1] - S.z) * dx, side = Math.abs(al) <= Math.abs(sd) * .5, g = side ? (sd < 0 ? -1 : 1) : (al < 0 ? -1 : 1), e = end ? 1 : -1;
+    // (from the side: the turn into the lane where the way meets the street, and room behind it to straighten up, a car's length and a bit)
+    const k = side ? clamp(t, -30, 30) + g * e * 26 : 0, K = [S.x + dx * k - dz * g * o, S.z + dz * k + dx * g * o], Q = [K[0] - dx * g * e * 14, K[1] - dz * g * e * 14];
+    return end ? [...raw.slice(0, i + 1), Q, K] : [K, Q, ...raw.slice(i)];
+  },
+  // a car still at the station (c.hid) comes into the world at the start of its way, when that place is free: the cars of one station leave
+  // it one after another, none is ever made inside another or inside a wall (the door of the street, Occ.add). The place itself for a few
+  // seconds, then the nearest free pose; until then the car is nowhere and asks again (Law.update)
+  emerge(c) {
+    const L = c.lg; if (!c.hid || !L || !L.l) return false; c.hT = 0; c.hN = (c.hN || 0) + 1;
+    if (!Spawn.on(c, L.l, L.s, c.hN > 6 ? 'fit' : 'skip')) return false;
+    c.hid = 0; return true;
   },
   // a vehicle of the police at (x, z) with two officers in the front seats; its beacons are two looks of it, swapped all the time
   make(id, x, z, yaw) {
@@ -229,14 +260,40 @@ const Law = {
   // a drive along the roads: the way is searched first (a few frames; meanwhile the car waits); a car still at the station (c.hid) appears on it,
   // at most `seen` cells before its end; `dash`: it races, so that a way of any length takes at most that many seconds (up to LAW.top)
   // keep: the car drives on along its old way until the new one is found, then joins it at the point of it nearest to where the car is now
+  // k 'near', 'go', 'leave': to the road at (x, z), not to the point: the end of the way is in the lane the car comes by (the meeting with an
+  // escort, the kerb of the station)
   road(c, k, x, z, V, seen, dash, keep) {
     const L = { k, l: null, s: 0, V }, g = c.gen = (c.gen || 0) + 1; if (!keep || !c.lg || !c.lg.l) c.lg = L;
-    Navi.way(Walk.w, [c.x, c.z], [x, z], l => {
+    Navi.way(Walk.w, [c.x, c.z], [x, z], (l, raw) => {
       if (c.gen !== g) return;
+      // ('near': the car stops in its lane abeam of the point, along the road; it does not turn across the road to the point itself)
+      if (raw && raw.length > 2) { const n = raw.length, S = this.sta, kerb = S && S.kerb, to = kerb && x === S.x && z === S.z && (k === 'go' || k === 'leave'); let R = raw;
+        if (to) R = this.kerbEnd(R, S, 1);
+        else if (k === 'near') { const a = raw[n - 2], b = raw[n - 1], dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz), o = a[2] || 0; if (o && d > 1) { R = raw.slice(); R[n - 1] = [b[0] - dz / d * o, b[1] + dx / d * o]; } }
+        if (c.hid && kerb && Math.hypot(raw[0][0] - S.x, raw[0][1] - S.z) < 1) R = this.kerbEnd(R, S, 0);   // (out of the station: from its kerb, in the lane it leaves by)
+        if (R !== raw) l = Navi.carWay(R); }
       if (c.lg !== L) { const P = l.pts; let b = 0, bd = 1e9; for (let i = 0; i < Math.min(P.length, 60); i++) { const d = Math.hypot(P[i][0] - c.x, P[i][1] - c.z); if (d < bd) { bd = d; b = i; } } l = Navi.line([[c.x, c.z], ...P.slice(b + 1)]); c.lg = L; }
       L.l = l; if (seen) L.s = Math.max(0, l.L - seen); if (dash) L.V = clamp(l.L / dash, V, LAW.top);
-      if (c.hid) { c.hid = 0; Spawn.on(c, l, L.s, 'must'); }   // it comes into the world on its way (71_spawn.js)
+      if (c.hid) this.emerge(c);   // it comes into the world on its way (71_spawn.js)
     }, null, Vcls.lim(c));
+  },
+  // A way that starts the other way round from where the car faces (the ride to the station from a car that came the other way, the way
+  // back of a car that has nothing left to come for; a way that doubles back further on): the driver stops and turns round, forward and
+  // back as the street takes, as the driver of a taxi does (Taxi.facing / turn: Pilot.job plans it a few milliseconds a frame, Pilot.man
+  // drives it through the one physics), and takes the way up where the car got to. Never a wide loop at full lock over whatever is there:
+  // that took a patrol car through yards into the wall of its own station. Not again for 3 s after a turn, 1 s after one that found none
+  facing(c, L) {
+    if (L.tc === L.l && !(c.phy && !(L.tq > 0))) return false; L.tc = L.l;
+    const a = Navi.at(L.l, Math.min(L.l.L, L.s + 6));
+    return Math.abs(_wrap(a.yaw - c.yaw)) > 1.75 && L.l.L - L.s > 40 && !c.hid && Town.loaded(c.x, c.z);
+  },
+  // (true: the frame is the manoeuvre's; false: no turn found here, the way is driven as it is)
+  turn(c, L, dt) {
+    const wait = () => { c.v = Math.max(0, (c.v || 0) - this.brk(c) * dt); Town.place(c, dt); return true; };
+    if (c.tj) { const M = c.tj.step(PILOT_MS); if (M === undefined) return wait(); c.tj = null; if (!M) { L.tq = c.phy ? 1 : 0; return false; } c.tm = M; }
+    if (!c.tm) { const q = Pilot.goal(c, Pilot.navi(L.l), L.s); if (!q) { L.tq = c.phy ? 1 : 0; return false; } c.tj = Pilot.job(c, q[0], q[1], q[2], { R: 30 }); return wait(); }
+    if (Pilot.man(c, c.tm, dt)) { L.tq = 3; c.tm = null; c.tj = null; Kin.sync(c, false); L.s = clamp(Pilot.proj(Pilot.navi(L.l), c.x, c.z, L.s, 4, 120), 0, L.l.L); c.pgS = null; c.stT = 0; c.blkT = 0; }
+    return true;
   },
   // a car on its way along its line, driven like every car (Pilot: the pedals and the wheel of the one physics, its class's engine and
   // brakes; a boat by the helm of every vessel through the physics of every hull, Law.helm). It never wants to go faster than the driver of any car takes
@@ -246,8 +303,11 @@ const Law = {
   drive(c, dt, p) {
     if (c.nrem) return this.netStep(c, dt);   // a copy of another player's police (Law.netIn)
     if (this.hold) return Town.place(c, 0);
+    if (this.dep && this.dep.c === c) { c.v = 0; return Town.place(c, dt); }   // its crew is getting in: it stands where it is (a way it was creeping along the last cell of is over)
     const L = c.lg; if (!L) return; if (!L.l) { c.v = 0; return Town.place(c, dt); }
     if (c.boat) return this.helm(c, L, dt, p);
+    if (L.tq > 0) L.tq -= dt;
+    if (dt && (c.tm || c.tj || this.facing(c, L)) && this.turn(c, L, dt)) { c.inst = Math.floor(Anim.t * 4 + c.seed % 2) % 2 ? c.instB : c.instA; return; }   // the way on starts behind it: round first
     const l = L.l, left = l.L - L.s, brk = this.brk(c); let v = Math.max(0, c.v || 0);
     let V = Math.min(L.V, Math.sqrt(2 * brk * left) + (left > .3 ? 3 : 0));   // to a stop at the end of the way
     if (dt) {
@@ -358,8 +418,7 @@ const Law = {
     L.l = Navi.line([[ex - fx * .1, ez - fz * .1], [ex, ez]]); L.s = L.l.L;
   },
   arrived(c, k) {
-    if (k === 'come' || k === 'chase') { if (c.boat) return; if (this.st !== 1) { if (k === 'come') c.lgT = 1; else this.gone(c); } else if (this.m !== 'drive') this.out(c); }   // after a driver the crew stays in
-    else if (k === 'fetch') this.board();
+    if (k === 'come' || k === 'chase') { if (c.boat || c === this.car && this.st === 2) return; if (this.st !== 1) { if (k === 'come') c.lgT = 1; else this.gone(c); } else if (this.m !== 'drive') this.out(c); }   // after a driver the crew stays in (the car of an arrest waits for the escort: Law.meet)
     else if (k === 'go') this.fadeTo(() => this.jail());
     else if (k === 'home') this.free();
     else if (k === 'leave') this.drop(c);
@@ -389,7 +448,7 @@ const Law = {
   chase(c, tx, tz, dt, sp) {
     const ox = c.x, oz = c.z, dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz) || 1, k = Math.min(d, sp * dt), ld = Town.loaded(c.x, c.z) && Town.loaded(tx, tz);
     let r = 1;
-    const pf = c.swat ? LAW_SW : LAW_COP;
+    const pf = c === this.by && this.st === 2 && this.cuff ? LAW_ESC : c.swat ? LAW_SW : LAW_COP;
     if (ld) r = Nav.go(c, tx, tz, k, pf); else { c.x += dx / d * k; c.z += dz / d * k; c.nx = dx / d; c.nz = dz / d; }   // (not loaded in detail: straight)
     if (r < 0) c.blk += dt; else if (r > 0) c.blk = 0;   // walled in: waits and searches again (never through the wall)
     if (r > 0 && ld) {
@@ -634,7 +693,7 @@ const Law = {
   landed(H) {
     this.lift = null; this.inH = 0; const p = Walk.p, S = this.sta; this.away(H);
     if (!S) { this.st = 6; this.t = LAW.parole; this.cuff = false; p.y = Spawn.life(null, p.x, p.z, { way: 1 }) + 1; toast(tr('🕊️ Вы дома. Условно-досрочное: 3 минуты', '🕊️ You are home. Parole: 3 minutes'), 3600); return this.ui(); }
-    const c = this.make('car_police', S.x, S.z, Math.atan2(S.dx || 0, S.dz || 1)); if (!c) { this.st = 6; this.t = LAW.parole; this.cuff = false; this.homeQ = 1; return this.ui(); }
+    const c = this.make('car_police', S.x, S.z, S.yaw); if (!c) { this.st = 6; this.t = LAW.parole; this.cuff = false; this.homeQ = 1; return this.ui(); }
     Spawn.way(c, 'must'); this.cars.push(c); this.car = c; this.st = 3; this.jail();
   },
   // the ropes and, by night, the cone of the searchlight (drawn after the glass, 74_town.js drawLines)
@@ -663,54 +722,189 @@ const Law = {
   },
   // all the officers walk back to their cars, and the cars go (keep: the car that takes the player)
   home(keep) {
-    for (const o of this.cops) o.back = o.cop === keep && keep || o === this.by && this.st === 2 ? 0 : 1;
+    for (const o of this.cops) o.back = o === this.by && this.st === 2 ? 0 : 1;   // (the crew of the car that takes the player too: its driver is at the wheel when it comes to meet them)
     const H = this.H; if (H && H !== this.lift) { if (H.k === 'in') this.away(H); else if (H.k !== 'leave' && H.k !== 'pick') { H.k = 'pick'; H.t = 0; H.to = null; for (const o of H.sw) o.up = 1; } }
     for (const h of this.air) if (h.k !== 'leave') this.away(h);
-    for (const c of this.cars) if (c !== keep) { if (c.lg && c.lg.k === 'chase' && !c.lg.done && !this.cops.some(o => o.cop === c)) this.gone(c); else if (!c.lg || (c.lg.k === 'come' || c.lg.k === 'chase') && c.lg.done) c.wait = 0; }
+    // (a car still on its way with its crew aboard has nothing left to come for: it turns back at once, and the street by the arrest stays
+    // free for the car that takes the player; one still at the station never sets out)
+    for (const c of this.cars.slice()) if (c !== keep) { if (c.hid) this.drop(c); else if (c.lg && (c.lg.k === 'chase' || c.lg.k === 'come') && !c.lg.done && !this.cops.some(o => o.cop === c)) this.gone(c); else if (!c.lg || (c.lg.k === 'come' || c.lg.k === 'chase') && c.lg.done) c.wait = 0; }
   },
   // the officers who walk back get in; a car leaves when its crew is in (or after half a minute, whoever is still out comes on board unseen)
   backTick(dt, p) {
     for (let i = this.cops.length - 1; i >= 0; i--) {
       const o = this.cops[i]; if (!o.back) continue; if (o.swat) { this.swatBack(o, i, dt); continue; } const c = o.cop, u = c.units[0];
       if (o.brd) { if (Drive.through(o.brd, dt, o)) { o.brd = null; this.cops.splice(i, 1); o.back = 0; o.backT = 0; u.crew.push(o); } continue; }   // getting in by the door of the seat (Drive.board)
-      const n = u.occ[0] ? 1 : 0, [x, z] = Drive.beside(u, n, 1.4), d = Math.hypot(x - o.x, z - o.z), far = (o.backT = (o.backT || 0) + dt) > 30 || Math.hypot(o.x - p.x, o.z - p.z) > 250;
+      const n = !u.occ[0] ? 0 : !u.occ[1] || !u.veh.seats[3] || u.occ[3] ? 1 : 3, [x, z] = Drive.beside(u, n, 1.4), d = Math.hypot(x - o.x, z - o.z), far = (o.backT = (o.backT || 0) + dt) > 30 || Math.hypot(o.x - p.x, o.z - p.z) > 250;
       if (d < 1 || far) {
         const at = [o.x, o.y, o.z]; o.inst.legs = 1; o.inst.arms = n ? 0 : 4; Town.seat(u, o, n); Sfx.play('door', c);   // (the seat is theirs from now: nobody else takes it)
         if (far) { this.cops.splice(i, 1); o.back = 0; o.backT = 0; u.crew.push(o); continue; }   // whoever is not back in time comes on board unseen
         o.brd = Drive.board(u, n, 'in', at, Drive.body(u, o.sz, o.sx, o.sy)); continue;
       }
-      this.chase(o, x, z, dt, 11);
+      { const [wx, wz] = this.past(o.x, o.z, x, z); this.chase(o, wx, wz, dt, 11); }   // (round the vehicles that stand in the way, their own car too: a door on its far side)
     }
     for (const c of this.cars) if (c.wait != null && c.lg && c.lg.done && (c.lg.k === 'come' || c.lg.k === 'chase') && !this.cops.some(o => o.cop === c) && (c.wait += dt) > 1.2) this.gone(c);
   },
   // ---- caught ----
+  // An arrest is the work of the police together, and nobody stands waiting for it to happen by itself: the officer who has hold of the
+  // player puts the handcuffs on from behind and walks them to the car (Law.escort: the player goes on their own feet, led by the hand),
+  // the nearest car of the police comes along the roads to the road nearest to them and waits there (Law.meet), the prisoner gets in by
+  // the door of the back seat and the officers by theirs (Law.board), and the car sets off when its crew is in
+  usable(c) { return !!c && !c.boat && this.cars.indexOf(c) >= 0 && !Boom.gone.has(c) && !(c.lg && c.lg.k === 'leave') && !(Town.cars.indexOf(c) >= 0 && Drive.sunk(c.units[0])); },
+  // the car that takes the player: the nearest one that is there, else one on its way, else one more from the station
+  pick(p, cop) {
+    let c = null, bd = 1e9; for (const q of this.cars) if (this.usable(q) && !q.hid) { const d = Math.hypot(q.x - p.x, q.z - p.z) - (cop && q === cop.cop ? 12 : 0); if (d < bd) { bd = d; c = q; } }
+    if (!c) c = this.cars.find(q => this.usable(q)) || null;
+    if (!c) { const n = this.cars.length; this.send(); if (this.cars.length > n) c = this.cars[n]; }
+    if (c) { c.wait = null; c.lgT = 0; }
+    return c;
+  },
+  // caught in a vehicle: out by the door of their seat on their own feet, as anybody gets out (Drive.exit: the vehicle stands, the door opens,
+  // they step down beside it), and the handcuffs wait for it (Law.caught). Only where no door opens here (the chair of a lift, a train between
+  // its stations, a plane, another player's vehicle, no room beside the door) they are out at once
+  unseat() {
+    const u = Walk.ride; if (!u) return; const c = u.car, k = c.kind;
+    if (c.net == null && k !== 'lift' && k !== 'coaster' && k !== 'train' && k !== 'plane') { if (c.mode === 'you' || c.mode === 'taxi') c.v = 0; this.let = 1; Drive.exit(); this.let = 0; }
+    if (Walk.ride && !(Drive.tr && Drive.tr.k === 'out')) Drive.exit(true);
+  },
   arrest(cop) {
     const p = Walk.p, H = this.H, air = !!(cop.swat && H && (H.k === 'orbit' || H.k === 'rope'));   // Anton: caught by the SWAT team: their helicopter takes the player
-    let c = air ? null : cop.cop || this.cars.reduce((b, q) => q.boat ? b : !b || Math.hypot(q.x - p.x, q.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? q : b, null);
-    if (!c && !air) { this.send(); c = this.cars[this.cars.length - 1]; }   // (after a reload the helicopter's team may be alone: a car comes from the station)
-    if (Walk.ride) Drive.exit(true); if (Sit.on) Sit.end(); if (p.fly) { p.fly = false; Walk.syncButtons(); }
-    this.st = 2; this.t = 0; this.cuff = true; this.by = cop; this.car = c; Build.select(null); Walk.setMode('look');
+    this.unseat(); if (Sit.on) Sit.end(); if (p.fly) { p.fly = false; Walk.syncButtons(); }
+    this.st = 2; this.t = 0; this.cuff = false; this.by = cop; this.car = air ? null : this.pick(p, cop); this.esc = { k: 0, yaw: p.yaw, tr: [], lag: 0, blk: 0, mT: 0, M: null, to: null, bd: 1e9 }; Build.select(null); Walk.setMode('look');
     for (const d of Boom.list.slice()) if (d.own) { Boom.list.splice(Boom.list.indexOf(d), 1); Boom.unbody(d); }   // the charges are taken away
-    cop.inst.arms = 4; cop.yaw = Math.atan2(p.x - cop.x, p.z - cop.z); cop.gait = 0;
-    Sfx.play('click', p); Sfx.play('click', p);
+    cop.gait = 0; cop.grab = 0;
     toast(tr('🚔 Попались! Руки за спину', '🚔 Got you! Hands behind your back'), 3000);
     Under.taken(cop);   // under the ground: up the nearest shaft into the street first (35_under.js)
     this.lift = air ? H : null; this.inH = 0;
-    this.home(c);
+    this.home(this.car);
     if (air) { H.k = 'pick'; H.t = 0; H.to = [p.x, p.z]; for (const o of this.cops) if (o.swat) o.back = 1; toast(tr('🚁 Вертолёт спецназа заберёт вас в участок', '🚁 The SWAT helicopter will fly you to the station'), 3200); }
     this.ui(); Save.touch();
   },
-  // the car of the officer who caught the player comes up to them and stops with its back door at them
+  // held: the handcuffs, then the walk to the car that comes to meet them
   caught(dt, p) {
-    this.t += dt; const c = this.car, cop = this.by;
-    if (this.lift) return;   // the helicopter takes them (heliTick)
-    if (cop) { cop.yaw = _turn(cop.yaw, Math.atan2(p.x - cop.x, p.z - cop.z), dt * 8); cop.gait = 0; cop.inst.arms = 4; }
-    if (this.t < 1.8 || !c || c.lg && (c.lg.k === 'fetch' || c.lg.k === 'near' && !c.lg.done)) return;
-    const u = c.units[0], [a, b] = Drive.seatAB(u, 2); let dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz) || 1;
-    if (c.hid || c.lg && c.lg.k === 'come' && !c.lg.done) return;   // still on its way from the station
-    if (d > 200) return this.road(c, 'near', p.x - dx / d * 40, p.z - dz / d * 40, LAW.come);   // the player ran far: along the roads first, then up to them
-    const Y = Math.atan2(dx, dz), s = Math.sin(Y), co = Math.cos(Y), off = b + 1.8;   // (a seat is at fwd · a + side · b; fwd = (s, co), side = (co, −s))
-    this.leg(c, 'fetch', p.x - s * a - co * off, p.z - co * a + s * off, LAW.fetch);
+    this.t += dt; const cop = this.by, E = this.esc || (this.esc = { k: 0, yaw: p.yaw, tr: [], lag: 0, blk: 0, mT: 0, M: null, to: null, bd: 1e9 });
+    if (!cop) return;   // (taken off a boat: the black moment brings them to a car, Law.netted)
+    if (Walk.ride || Drive.tr) { this.t = 0; E.yaw = p.yaw; cop.gait = 0; cop.yaw = _turn(cop.yaw, Math.atan2(p.x - cop.x, p.z - cop.z), dt * 8); return; }   // still getting out by the door (Law.unseat): the officer waits beside it
+    if (!E.k) {
+      // the handcuffs: the officer steps round to the back of the player (round them, by their side: nobody walks through anybody) and
+      // takes their wrists, never face to face with the arms out; then the click. In place within a few steps, or it is done where they are
+      const fx = Math.sin(E.yaw), fz = Math.cos(E.yaw), ox = cop.x - p.x, oz = cop.z - p.z, al = ox * fx + oz * fz, sd = ox * fz - oz * fx >= 0 ? 1 : -1;
+      const bx = al > -.8 ? p.x + sd * fz * 2.6 - fx * .9 : p.x - fx * 2.2, bz = al > -.8 ? p.z - sd * fx * 2.6 - fz * .9 : p.z - fz * 2.2, there = al <= -.8 && Math.hypot(p.x - fx * 2.2 - cop.x, p.z - fz * 2.2 - cop.z) < .6 || this.t > LAW.cuffT + 2.5;
+      if (!there) { this.chase(cop, bx, bz, dt, LAW.walk); E.ct = 0; }
+      else { cop.yaw = _turn(cop.yaw, Math.atan2(p.x - cop.x, p.z - cop.z), dt * 8); cop.gait = 0; cop.inst.arms = 4; if ((E.ct = (E.ct || 0) + dt) >= .7 && this.t >= LAW.cuffT) { E.k = 1; this.cuff = true; Sfx.play('click', p); Sfx.play('click', p); } }
+      return;
+    }
+    if (this.lift) { cop.yaw = _turn(cop.yaw, Math.atan2(p.x - cop.x, p.z - cop.z), dt * 8); cop.gait = 0; cop.inst.arms = 6; return; }   // the helicopter takes them (heliTick): held by the arm until the rope
+    if (this.fade) return;
+    this.meet(dt, p, E); this.escort(dt, p, cop, E);
+    // nothing of it may last for ever: an escort that gets nowhere for a while and has a car is at its door after a black moment; an arrest
+    // that found no car at all ends in a car of the station, as one off a boat does (Law.ashore)
+    const c = this.car;
+    if (E.blk > LAW.stuck && c && E.rdy) { E.blk = 0; this.fadeTo(() => { if (this.st !== 2 || this.car !== c || !this.usable(c)) return; const u = c.units[0], [x, z] = Drive.beside(u, 2, 1.4), y = Spawn.life(null, x, z, { y: c.y, way: 1 }); p.x = x; p.z = z; p.y = y; p.vy = 0; cop.x = x + Math.sin(c.yaw) * 2; cop.z = z + Math.cos(c.yaw) * 2; cop.y = y; cop.cl = null; this.bs = 2; this.board(); }); }
+    else if (this.t > LAW.late) this.fadeTo(() => { if (this.st !== 2) return; this.cops = this.cops.filter(o => o !== cop); if (this.car) this.gone(this.car); this.ashore(null); });
+  },
+  // the car of the arrest: along the roads to the point of a road nearest to the escort, and it waits there. It needs somebody at the wheel
+  // (its crew walks back to it and gets in by the doors, Law.backTick); a car whose crew is all here with the player stays where it is and
+  // the escort walks to it. No road within reach: across the land towards them (Navi.off), as far as a car gets
+  meet(dt, p, E) {
+    if ((E.mT -= dt) > 0) return; E.mT = .5;
+    if (!this.usable(this.car)) { this.car = this.pick(p, this.by); E.to = null; }
+    const c = this.car; if (!c || c.hid) return;   // (none, or still at the station: its way is being found)
+    const B = Roads.snap(Walk.w.T, p.x, p.z, 900), M = E.M = B && B.r && B.r.n > 1 ? [B.x, B.z] : [p.x, p.z], u = c.units[0];
+    const going = c.lg && !c.lg.done, driver = u.crew.some(o => o.cop), dM = Math.hypot(c.x - M[0], c.z - M[1]);
+    if (!driver) return;   // nobody at the wheel yet
+    if (going && E.to && Math.hypot(E.to[0] - M[0], E.to[1] - M[1]) < LAW.meet) return;   // on its way to them
+    if (!going && dM < LAW.meet) return;   // there: it waits
+    if (!going && Math.hypot(c.x - this.by.x, c.z - this.by.z) < LAW.meet) return;   // the escort is at the car already
+    E.to = M; if (B) this.road(c, 'near', M[0], M[1], LAW.come, 0, 0, 1); else this.leg(c, 'near', M[0], M[1], LAW.come);
+  },
+  // A vehicle that stands is in a walker's way with more than its body: Nav.crowd keeps everybody out of a row of discs along it, and
+  // who walks into that ring is pushed along it, for ever when their goal is on the other side. So a walk with a goal goes round the box
+  // of the ring. box: its half width and half length for the middle of a walker; ringed: is a point in the ring of some vehicle;
+  // round: the next point of a walk from (x0, z0) to (x1, z1) past unit u, the goal itself when u is not in the way, else a corner of
+  // its box (out of the box first for one who stands in it); past: the same past every vehicle that stands near
+  box(u) { const n = Math.max(1, Math.round(u.len / u.wid)), R = u.wid * .62 + 1.3; return [R, u.len / 2 - u.len / (2 * n) + R]; },
+  ringed(x, z) { for (const k of Town.cars) if (k.kind !== 'boat' && k.kind !== 'dragon' && Math.abs(k.x - x) < 60 && Math.abs(k.z - z) < 60) for (const u of k.units) { const [B, A] = this.box(u), [a, b] = Drive.local(u, x, z); if (Math.abs(a) < A && Math.abs(b) < B) return true; } return false; },
+  round(u, x0, z0, x1, z1) {
+    const [B, A] = this.box(u), [a0, b0] = Drive.local(u, x0, z0), g1 = Drive.local(u, x1, z1), Ai = A - .3, Bi = B - .3;
+    const cut = (pa, pb, qa, qb) => {   // does the walk from p to q go through the box?
+      let t0 = 0, t1 = 1; const da = qa - pa, db = qb - pb;
+      for (const [e, q] of [[-da, pa + Ai], [da, Ai - pa], [-db, pb + Bi], [db, Bi - pb]]) { if (Math.abs(e) < 1e-9) { if (q <= 0) return false; } else { const r = q / e; if (e < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } } }
+      return t1 - t0 > 1e-3; };
+    let a1 = g1[0], b1 = g1[1];
+    if (Math.abs(a0) < Ai && Math.abs(b0) < Bi && Math.abs(a1) < Ai && Math.abs(b1) < Bi) return [x1, z1];
+    // (a goal in the box, the door of a seat: the way in is from the point of the edge of the box straight out of it)
+    if (Math.abs(a1) < Ai && Math.abs(b1) < Bi) { if (A - Math.abs(a1) < B - Math.abs(b1)) a1 = (a1 < 0 ? -1 : 1) * (A + .6); else b1 = (b1 < 0 ? -1 : 1) * (B + .4); if (Math.hypot(a1 - a0, b1 - b0) < 1.5 || !cut(a0, b0, a1, b1)) return [x1, z1]; [x1, z1] = Drive.world(u, a1, b1); }
+    if (!cut(a0, b0, a1, b1)) return [x1, z1];
+    if (Math.abs(a0) < Ai && Math.abs(b0) < Bi) return A - Math.abs(a0) < B - Math.abs(b0) ? Drive.world(u, (a0 < 0 ? -1 : 1) * (A + .6), b0) : Drive.world(u, a0, (b0 < 0 ? -1 : 1) * (B + .4));
+    const K = [[A + .6, B + .4], [A + .6, -B - .4], [-A - .6, -B - .4], [-A - .6, B + .4]], D = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), P0 = [a0, b0], P1 = [a1, b1]; let best = null, bd = 1e9;
+    for (let i = 0; i < 4; i++) { const k = K[i]; if (cut(a0, b0, k[0], k[1])) continue;
+      if (!cut(k[0], k[1], a1, b1)) { const d = D(P0, k) + D(k, P1); if (d < bd) { bd = d; best = k; } }
+      // (a corner they stand at is behind them: the next one along the body is the step, never back to this one)
+      else for (const j of [(i + 1) % 4, (i + 3) % 4]) { const m = K[j]; if (!cut(m[0], m[1], a1, b1)) { const d = D(P0, k) + D(k, m) + D(m, P1); if (d < bd) { bd = d; best = D(P0, k) > 1.2 ? k : m; } } } }
+    return best ? Drive.world(u, best[0], best[1]) : [x1, z1];
+  },
+  past(x0, z0, x1, z1) {
+    for (const k of Town.cars) if (k.kind !== 'boat' && k.kind !== 'dragon' && Math.abs(k.v) < 1 && Math.abs(k.x - x0) < 60 && Math.abs(k.z - z0) < 60) for (const u of k.units) [x1, z1] = this.round(u, x0, z0, x1, z1);
+    return [x1, z1];
+  },
+  // where the escort stands by the car: a step past the door of a free back seat, seen from where they come (the player who walks behind
+  // them is then at the door, and the officer is not in their way to it), and off the body of the car (o0: just outside the
+  // ring Nav.crowd keeps a walker out of, wid * .62 + .3 from its middle line; inside it they are pushed along the car for ever), on a
+  // floor with room for a walker; the seat on the side they come from first, so nobody walks round the
+  // car when there is no need. [seat, x, z]
+  stand(u, cop) {
+    const S = u.veh.seats, n0 = Taxi.seat(u, cop), L = []; if (n0 >= 2) L.push(n0); for (let j = 2; j < S.length; j++) if (j !== n0 && !u.occ[j]) L.push(j); if (!L.length) L.push(2);
+    const o0 = u.wid * .12 + 1.7, fit = (x, z) => { const g = Ground.at(x, z, u.y + 4); if (g == null) return false; const X = Math.floor(x), Z = Math.floor(z), h = Nav.feet(X, Z, Math.floor(g + .01), LAW_ESC, 0); if (h < 0) return false;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const n = Nav.feet(X + i, Z + j, h, LAW_ESC, 0); if (n < 0 || Math.abs(n - h) > 1) return false; } return true; };
+    const ca = Drive.local(u, cop.x, cop.z)[0];
+    for (const n of L) { const [sa, sb] = Drive.seatAB(u, n), sd = sb >= 0 ? 1 : -1, s = ca > sa ? -1 : 1; for (const off of [o0, o0 + .9]) for (const da of [2.4 * s, 1.2 * s, 3.6 * s, -2.4 * s]) { const [x, z] = Drive.world(u, sa + da, sd * (u.wid / 2 + off)); if (fit(x, z) && !this.ringed(x, z)) return [n, x, z]; } }
+    const n = L[0], [sa, sb] = Drive.seatAB(u, n), [x, z] = Drive.world(u, sa + (ca > sa ? -2.4 : 2.4), (sb >= 0 ? 1 : -1) * (u.wid / 2 + o0)); return [n, x, z];
+  },
+  // the walk: the officer goes to the door of the back seat of the car when it stands, else to the side of the road where it will stop,
+  // and the player follows the steps the officer took, `hold` cells behind, on their own feet (Walk.pull). The officer waits for a
+  // player who falls behind and never drags them through anything. A goal further than a few steps is walked to by a far plan (Nav.far:
+  // out by the gate of a yard, round a house, round a pond), asked once per goal
+  escort(dt, p, cop, E) {
+    const c = this.car, u = c && c.units[0], rdy = E.rdy = !!c && !c.hid && Town.cars.indexOf(c) >= 0 && Math.abs(c.v) < .3 && !(c.lg && !c.lg.done && c.lg.l), gap = Math.hypot(cop.x - p.x, cop.z - p.z);
+    let tx = cop.x, tz = cop.z, go = 0, door = 0;
+    // (the seat and the place by its door: chosen for a car that stands from afar, and once more when they come up to it, from the side
+    // they do come from; then it is kept, so nobody changes sides at the car)
+    const dC = c ? Math.hypot(c.x - cop.x, c.z - cop.z) : 1e9; if (!rdy || E.bc !== c || Math.hypot(c.x - E.bx, c.z - E.bz) > 1 || E.bn === 0 && dC < 30) E.bs = null;
+    if (rdy && E.bs == null && dC < 400 && Town.loaded(c.x, c.z)) { [E.bs, E.sx, E.sz] = this.stand(u, cop); E.bc = c; E.bx = c.x; E.bz = c.z; E.bn = dC < 30 ? 1 : 0; }
+    const bs = E.bs == null ? 2 : E.bs;
+    if (rdy && E.bs != null) { tx = E.sx; tz = E.sz; go = door = 1; }
+    else if (E.M && Math.hypot(E.M[0] - cop.x, E.M[1] - cop.z) > 10) { tx = E.M[0]; tz = E.M[1]; go = 1; }   // to the side of the road (not onto it)
+    const dT = Math.hypot(tx - cop.x, tz - cop.z); let wx = tx, wz = tz;
+    // the far plan: asked when the goal is new (not more often than once in a while: the nearest point of a road moves as they walk)
+    E.fpT = (E.fpT || 0) - dt;
+    if (go && dT > 6) {
+      let P = E.fp; if (P && E.fpT <= 0 && Math.hypot(P.gx - tx, P.gz - tz) > 6) P = E.fp = null;
+      if (!P && E.fpT <= 0 && Town.loaded(cop.x, cop.z)) { E.fpT = 3; const L = Nav.far(cop.x, cop.y, cop.z, tx, tz, LAW_ESC); if (L && L.length) P = E.fp = { gx: tx, gz: tz, p: L, i: 0 }; }
+      if (P) { while (P.i < P.p.length && Math.hypot(P.p[P.i][0] - cop.x, P.p[P.i][1] - cop.z) < 1.2) { P.i++; E.blk = 0; } if (P.i < P.p.length) { wx = P.p[P.i][0]; wz = P.p[P.i][1]; } else { if (P.p.shut && rdy) { E.blk = Math.max(E.blk, LAW.stuck - 1.5); E.bd = -1e9; } E.fp = null; } }   // (the end of a way that goes no further: no walk to the car from here, the black moment soon)
+    } else E.fp = null;
+    if (go) [wx, wz] = this.past(cop.x, cop.z, wx, wz);   // (round the vehicles that stand in the way, the car of the arrest too: a door on its far side is walked to round its nearer end)
+    if (door && dT < 1.3) {
+      // at the door: in when the player is there too
+      cop.gait = 0; cop.inst.arms = 6; cop.yaw = _turn(cop.yaw, Math.atan2(p.x - cop.x, p.z - cop.z), dt * 8);
+      const [ex, ez] = Drive.doorP(u, bs); if (Math.hypot(p.x - ex, p.z - ez) < 3.5) { this.bs = bs; return this.board(); }
+    } else if (go && gap < LAW.hold + 3.2) {
+      this.chase(cop, wx, wz, dt, LAW.walk); cop.inst.arms = 6;
+      if (dT < E.bd - .5) { E.bd = dT; E.blk = 0; } else E.blk += dt;   // (getting nearer, or a corner of the plan behind them, is what counts as getting there)
+    } else { cop.gait += (0 - cop.gait) * Math.min(1, dt * 9); cop.inst.arms = 6; if (gap > 1) cop.yaw = _turn(cop.yaw, Math.atan2(p.x - cop.x, p.z - cop.z), dt * 6); if (!go) E.bd = 1e9; }
+    if (!door) E.dr = 0; else if (!E.dr) { E.dr = 1; E.bd = dT; E.blk = 0; }   // (a new goal: the count starts again)
+    // the steps of the officer, and the player along them
+    const T = E.tr, l = T[T.length - 1]; if (!l || Math.hypot(cop.x - l[0], cop.z - l[1]) > .6) T.push([cop.x, cop.z]);
+    while (T.length > 1 && Math.hypot(T[0][0] - p.x, T[0][1] - p.z) < 1) T.shift();
+    if (T.length > 400) T.splice(0, T.length - 400);
+    // (a step of the officer the player's body does not get to, the corner of a car, a post: after a second without a step forward the
+    // next one of the trail is tried, and so on up to the officer)
+    const at = door && dT < 1.3, pulled = gap > LAW.hold || at;
+    if (!E.pp || !pulled) { E.pp = [p.x, p.z]; E.sn = 0; } else if (Math.hypot(p.x - E.pp[0], p.z - E.pp[1]) > .5) { E.pp = [p.x, p.z]; E.sn = 0; } else if ((E.sn += dt) > 1) { E.sn = 0; if (T.length > 1) T.shift(); }
+    const q = at ? Drive.doorP(u, bs) : T[0], dx = q[0] - p.x, dz = q[1] - p.z, d = Math.hypot(dx, dz);
+    if (pulled && d > .3) Walk.pull = [dx / d, dz / d, clamp((gap - LAW.hold + .6) / 2, .3, 1) * LAW.walk * 1.25 / 17];
+    // the player cannot follow (a gap the officer fits through and they do not): a black moment, and they stand behind the officer
+    if (gap > LAW.hold + 2.5) E.lag += dt; else E.lag = Math.max(0, E.lag - dt * 2);
+    if (E.lag > 6) { E.lag = 0; this.fadeTo(() => { if (this.st !== 2) return; const k = T[Math.max(0, T.length - 4)] || [cop.x, cop.z], y = Ground.at(k[0], k[1], cop.y + 2); p.x = k[0]; p.z = k[1]; p.y = y != null ? y : cop.y; p.vy = 0; T.length = 0; }); }
   },
   // caught on the water by a boat: on board, a black moment, and a car of the station has them (the boat brings them ashore)
   netted(b) {
@@ -721,7 +915,7 @@ const Law = {
     this.home(b); this.fadeTo(() => this.ashore(b)); this.ui(); Save.touch();
   },
   ashore(b) {
-    this.drop(b); const S = this.sta, c = S && this.make('car_police', S.x, S.z, 0);
+    this.drop(b); const S = this.sta, c = S && this.make('car_police', S.x, S.z, S.yaw);
     if (!c) { this.st = 6; this.t = LAW.parole; this.cuff = false; this.homeQ = 1; return this.ui(); }   // no station near: home on parole
     Spawn.way(c, 'must'); this.cars.push(c); this.car = c; this.st = 3; this.jail();
   },
@@ -729,12 +923,23 @@ const Law = {
   // seats and get in the same way (backTick), and the car sets off when its crew is in (this.dep, tick)
   board() {
     const c = this.car, u = c.units[0]; if (!c) return;
-    for (const o of this.cops) if (o.cop === c || o === this.by && o.swat) { o.back = 1; o.backT = 0; }
-    this.by = null; Drive.enter({ u, n: 2 }); this.st = 3; this.t = 0;
+    const by = this.by; if (by && !by.swat && !this.usable(by.cop)) by.cop = c;   // (an officer whose own car is gone rides with this crew)
+    for (const o of this.cops) if (o.cop === c || o === by) { o.back = 1; o.backT = 0; }
+    const bs = this.bs = u.veh.seats[this.bs] && !u.occ[this.bs] ? this.bs : 2;
+    c.gen = (c.gen || 0) + 1; c.v = 0;   // (the car stands from now until its crew is in, this.dep and Law.drive: a way still being searched for it is dropped)
+    this.by = null; this.esc = null; this.cuff = true; Drive.enter({ u, n: bs }); this.st = 3; this.t = 0;
     const S = this.sta; this.dep = { c, k: S ? 'go' : 'home', to: S ? [S.x, S.z] : this.gate() };
     if (S) toast(tr('🚓 Едем в полицейский участок: {0}', '🚓 Off to the police station: {0}', S.name), 3600);
     else toast(tr('🚓 Участка поблизости нет: полиция везёт вас домой', '🚓 No police station nearby: the police take you home'), 3600);
     this.ui();
+  },
+  // A ride that cannot go on ends in a black moment, as a ride off a boat does (Law.ashore: a car of the station has them; on the way home
+  // they are at their gate). Two causes: its car is under water (Drive.drown has put the player out and Law never puts anybody back
+  // into a sunk car: one body, one law at a time), or it stands for LAW.stall seconds with the way not done (water or an edge across the
+  // road, which no driver rolls into, a jam that does not clear)
+  cut(c, sunk) {
+    this.dep = null; this.stl = 0; if (sunk && this.st === 3) toast(tr('🌊 Машина утонула: за вами придёт другая', '🌊 The car is under water: another one comes for you'), 3600);
+    this.fadeTo(() => { if (this.car !== c) return; if (this.st === 3) this.ashore(c); else if (this.st === 5) { if (sunk) { this.car = null; this.drop(c); } this.free(); this.homeQ = 1; } });
   },
   gate() { const T = Walk.w.T; return [T.lx / 2, T.noRoad ? -12 : TOWN_LANE[1]]; },
   // ---- the cell ----
@@ -792,7 +997,7 @@ const Law = {
     let B = r.s !== 4 ? Roads.snap(Walk.w.T, p.x, p.z, 60) : null; if (B && !(B.r && B.r.n > 1)) B = null;
     if (B && !Town.loaded(B.x, B.z)) return false;
     this.pend = null; this.cuff = true;
-    let at = r.s === 4 && S ? [S.x, S.z, Math.atan2(S.dx, S.dz)] : [p.x, p.z, Walk.ride && Walk.ride.car ? Walk.ride.car.yaw : p.yaw];
+    let at = r.s === 4 && S ? [S.x, S.z, S.yaw] : [p.x, p.z, Walk.ride && Walk.ride.car ? Walk.ride.car.yaw : p.yaw];
     if (B) { const R = B.r, i = clamp(Math.floor(B.i), 0, R.n - 2); at = [B.x, B.z, Math.atan2(R.px[i + 1] - R.px[i], R.pz[i + 1] - R.pz[i])]; }
     if (Walk.ride) { this.let = 1; Drive.exit(true); this.let = 0; }
     const c = this.make('car_police', at[0], at[1], at[2]);
@@ -835,11 +1040,17 @@ const Law = {
     if (this.dep) { const D = this.dep; if (D.c !== this.car || this.st !== 3) this.dep = null; else if (!this.cops.some(o => o.cop === D.c)) { this.dep = null; this.road(D.c, D.k, D.to[0], D.to[1], LAW.ride); } }
     this.heliTick(dt, p);
     this.airTick(dt, p);
+    for (const c of this.cars) if (c.hid && c.lg && c.lg.l && (c.hT = (c.hT || 0) + dt) > .6) this.emerge(c);   // (the next car out of the station)
     for (let i = this.cars.length - 1; i >= 0; i--) { const c = this.cars[i]; if (c.lgT > 0 && (c.lgT -= dt) <= 0) this.gone(c); else if (c.lg && c.lg.k === 'leave' && c.lg.l && Math.hypot(c.x - p.x, c.z - p.z) > LAW.gone && c !== this.car) this.drop(c); }
     // the car that carries the arrested player was destroyed on the way (a charge of theirs by the road, a fire): another one takes them
     // from where they are, as after a reload (restore). Without it the arrest stood still for good: handcuffed, no car, no cell
     if ((this.st === 3 || this.st === 5) && this.car && Boom.gone.has(this.car)) { const S = this.sta; this.drop(this.car); this.car = null; this.pend = { s: this.st, sx: S ? S.x : null, sz: S ? S.z : null }; if (this.restore(p)) toast(tr('🚓 Машина разбита: вас забирает другая', '🚓 The car is wrecked: another one takes you'), 3200); return this.ui(); }
-    if (this.st === 3 || this.st === 5) { const c = this.car; if (c && Walk.ride !== c.units[0] && !Drive.tr && !this.fade) Drive.enter({ u: c.units[0], n: 2, now: 1 }); }   // nobody gets out on the way
+    // nobody gets out on the way, and the ride gets on: a car under water or one that stands on the way ends it (Law.cut)
+    if (this.st === 3 || this.st === 5) { const c = this.car, u = c && c.units[0];
+      if (!c || this.fade) this.stl = 0;
+      else if (Walk.ride !== u) { if (!Drive.tr) { if (Drive.sunk(u)) this.cut(c, 1); else Drive.enter({ u, n: this.st === 3 && u.veh.seats[this.bs] && !u.occ[this.bs] ? this.bs : 2, now: 1 }); } }
+      else if (!this.dep && !(c.lg && c.lg.done)) { const A = this.stl || (this.stl = [c.x, c.z, 0]); if (Math.hypot(c.x - A[0], c.z - A[1]) > 30) this.stl = [c.x, c.z, 0]; else if ((A[2] += dt) > LAW.stall) this.cut(c, 0); }   // (getting on is leaving a place behind: a car that rocks to and fro at the water, or asks for its way again and again, does not)
+      else this.stl = 0; }
     const U = this.units; U.length = 0; for (const o of this.cops) U.push(o); for (const o of this.ins) U.push(o); if (this.H) for (const o of this.H.sw) U.push(o); for (const o of this.rp) U.push(o);
     if ((this.uiT = (this.uiT || 0) - dt) <= 0) { this.uiT = .25; this.ui(); }
   },
