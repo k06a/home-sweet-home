@@ -1430,6 +1430,41 @@ constant that is used but defined nowhere, on a comment that still tells of a co
   measured (V8 gains 1.5–2.5×, Safari 1.05–1.3×: docs/WASM_SPIKE.md); work whose result only the shaders read goes to the card.
   Test: `tools/perf.test.mjs` (draws go to the innermost system and to the shadow pass apart; the bench finds the known costs of a
   made-up card; the memory of a report follows the game's count).
+- **A maker has a clock of its own: a long frame names what was made, not the system that asked first.** What is made once for a
+  place and kept (the plan of a settlement, its census, its walking grid, the ground record of a village or of a grown town, the model
+  of a car put together from parts) is made by whichever system reads it first, and its time was booked to that system: an iPhone's
+  drive on build 548 had `Folk.update` 208 ms in one frame, the same drive in the cloud had `Town.update` 181 ms, and under both is the
+  making of a plan (`Settle.make`, 210 ms in one piece in the cloud). `PERF_MAKE` (98_perf.js) lists the makers, and a new one joins
+  the list with the code that keeps what it made. A maker in the spike list of a report is work in the wrong place: it leaves the
+  frame by the one way there is (a fact asked of a worker, `Facts` in 32_land.js). What the time of a system is made of is read from
+  the profile: `PROF=1` of `tools/perf.mjs` keeps the profile of each scenario, and `IN=<function>:<line> node tools/cpuprof.mjs`
+  counts only the time inside that function. Test: `tools/perf.test.mjs` (a maker called by a system has its own line; every maker
+  listed is a function of the game with a clock on it; the time inside one function of a made-up profile).
+- **Inside a frame a plan is read, never made: a worker makes it and it crosses to the page.** The plan of a settlement was
+  made on the page by whichever system of the frame read it first: 158 to 420 ms in one piece, then the walking grid of its people
+  (54 to 144) and their census (15 to 47). So
+  `Settle.plan` is the reader: inside a frame, outside the land's own scopes, it asks a worker (`Facts` kind `plan`) and answers
+  null until the plan comes, and every system of the frame goes on without it (no people, no stalls, no map of the town for those
+  frames). It is asked for ahead: `Settle.near` asks for the plan of every known settlement within `ST_AHEAD` (1200 cells, 8 s at
+  108 km/h) of the player. `Settle.make` is the maker, and `Settle.own` is for whoever cannot go on without the plan: the columns
+  and the far tiles of the town, a way the player asked for by hand. One making is left in a frame by this: the column under the
+  player's own body is made at once, and with it the plan of its town when the worker has not answered yet (a jump into a town, a
+  flight faster than the worker). The plan crosses as plain data with the census and the walking grid in it
+  (`Settle.cross`), and the page turns its block ids into its own (`Settle.take`: a colour gets its id in the order a thread meets
+  it; `PLAN_IDS` lists where a plan holds ids, and a new field with an id in it joins the list). Four things follow for every such
+  hand-over. What crosses is made for the crossing, as it is at its making (`Settle.fresh`): the plan a thread keeps gathers what
+  the drawing of its land works out on the way (the rooms of a home, the hall of an inn, the ground of a circus), with ids of that
+  thread in it, and a record that is "the same one the worker has" is not the same after the worker has used it (found by the
+  comparison in the game: the plan of the second town came with two fields the page's own did not have).
+  A worker's failure is answered with nothing and has a name in the report, and then the page makes the thing itself:
+  there is one way and a fallback, not two ways. What is kept in a small list is let go by its last read, never by its age: the
+  plan of the town the player stands in is read every frame and stays (it used to be the first let go, and was made again in a
+  frame). And the colours a worker made on the way go with every answer, also with one that could not be sent, because the next
+  answer counts on them. Tests: `tools/planx.test.mjs` (27 towns whose land the maker has drawn: the plan made aside, copied as a
+  message and taken is the plan made, field by field; an id left in the maker's numbering is named by its path; the list keeps the
+  plan in use), `tools/planfact.test.mjs`
+  (in the game: flying into a town no frame makes its plan, census or walking grid and the town gets its people; the plan taken is
+  the plan the page makes; a worker's failure; outside a frame and in an own scope a plan is made at once).
 - **The main thread builds only the far tiles a worker cannot**: those the player has edited (`modT`) and those under lava
   (`Land.lodLocal`). Anything that follows from the seed, the street row with the neighbours' houses in their real shape included,
   is a worker's job, because the worker's tile is byte for byte the same. Test: `tools/gen.test.mjs workers` (street tiles at levels 0 and 1).

@@ -514,8 +514,9 @@ const Town = {
   held(q) { return !!(q && q.vc && this.cars.includes(q.vc)); },
   lots(p) {
     const w = this.w, h = Life.h, D = Folk.dayN(), day = h > 7.5 && h < 20.5, hb = D * 8 + (h / 4 | 0); let n = 0; for (const c of this.cars) if (c.still) n++;
-    const s = Settle.at(w.T, p.x, p.z);
-    const P = s && Math.hypot(p.x - s.x, p.z - s.z) < s.R + Sim.r(260) ? Settle.plan(w, s) : null, nr = Sim.r(300), cap = Sim.E ? 60 : 18, urb = P && P.zones && lifeOn(w.opt, 'people');   // a planned town: the residents park their own cars, strangers get the few stalls left to them (q.vis, 77_folk_cars.js)
+    const s = Settle.at(w.T, p.x, p.z), sd = s ? Math.hypot(p.x - s.x, p.z - s.z) - s.R : 1e9;
+    Settle.near(w, p.x, p.z);   // the plans of the towns ahead are asked of a worker long before anything here needs them
+    const P = sd < Sim.r(260) ? Settle.plan(w, s) : null, nr = Sim.r(300), cap = Sim.E ? 60 : 18, urb = P && P.zones && lifeOn(w.opt, 'people');   // a planned town: the residents park their own cars, strangers get the few stalls left to them (q.vis, 77_folk_cars.js)
     if (P && !(urb && !P.own)) for (const lot of P.parking) {
       if (lot.ave) continue; const near = Math.hypot(lot.x - p.x, lot.z - p.z) < nr;
       if (near && !lot.seen) { const fill = urb ? (day ? .8 : .3) : lot.shop ? (day ? .7 : .12) : day ? .6 : .4, yaw = [0, -Math.PI / 2, Math.PI, Math.PI / 2][lot.dir & 3]; for (const q of lot.stalls) if (n < cap && !(urb && !q.vis) && !this.held(q) && hash2(q.x, q.z, 911 + hb) < fill && this.still((hash2(q.x, q.z, 77 + D) * 4294967296) >>> 0, q.x + .5, q.z + .5, s.y, yaw)) n++; }
@@ -573,8 +574,9 @@ const Town = {
   net() {
     if (this._net !== undefined) return this._net;
     this._net = null; const w = this.w, T = w.T; T.at(0, 0); const k = T.link; if (!k) return null;
-    const a = Settle.plan(w, k.s).ave; if (!a) return null;
-    const N = { k, a, kx: k.x, sg: k.sg, hs: k.hs, term: T.rdc && T.rdc.term ? T.rdc : null, zo: TOWN_LANE[-k.sg], zi: TOWN_LANE[k.sg], far: Math.abs(T.lx / 2 - k.x) + 1200, cz: k.s.z, y: k.s.y, busT: [-1e9, -1e9], col: TOWN_BUS[((k.s.seed | 0) >>> 3) % TOWN_BUS.length] };
+    const P0 = Settle.plan(w, k.s); if (!P0) { this._net = undefined; return null; }   // (the plan of the home town is on the way from a worker: asked again)
+    const a = P0.ave; if (!a) return null;
+    const N = { k, a, P: P0, kx: k.x, sg: k.sg, hs: k.hs, term: T.rdc && T.rdc.term ? T.rdc : null, zo: TOWN_LANE[-k.sg], zi: TOWN_LANE[k.sg], far: Math.abs(T.lx / 2 - k.x) + 1200, cz: k.s.z, y: k.s.y, busT: [-1e9, -1e9], col: TOWN_BUS[((k.s.seed | 0) >>> 3) % TOWN_BUS.length] };
     const bays = a.stops.map(z => [z, a.bay, 32, 30]), P = N.bus = this.path(N, bays, bays), st = (s, name) => ({ s, name, t: 5, bus: 1 });
     const zs = a.stops.slice().sort((p, q) => q - p), nm = i => zs.length > 1 && i === 0 ? 'gate' : 'centre';
     N.busStops = [st(this.pathAt(P, k.hs, 0, 0), 'home'), ...zs.map((z, i) => st(this.pathAt(P, z, 1, 0), nm(i))), ...zs.map((z, i) => st(this.pathAt(P, z, 1, 1), nm(i))).reverse(), st(this.pathAt(P, k.hs, 0, 1), 'home')];
@@ -1148,7 +1150,7 @@ const Town = {
   why(v) { return [0, 0, 1, 2][(v.seed >>> 5) % 4]; },   // what they came for: 0 — shopping, 1 — work, 2 — a walk
   errand(v) {
     if (v.goal) return v.goal;
-    const N = this._net, sp = v.route.trip, a = N.a, P = N.P || (N.P = Settle.plan(this.w, N.k.s)), q = this.why(v), sx = a.x + sp.sd * (a.w + 2.5);
+    const N = this._net, sp = v.route.trip, a = N.a, P = N.P, q = this.why(v), sx = a.x + sp.sd * (a.w + 2.5);
     let best = null, bd = 95; if (q < 2) for (const sh of P.shops) { if ((sh.x - a.x) * sp.sd <= 0 || (q === 0 && (sh.kind !== 'market' && (FOLK_WEEK[sh.kind] || FOLK_ALWAYS[sh.kind]) || !VENUES[sh.kind].c))) continue; const d = Math.abs(sh.z - sp.z) + Math.abs(sh.x - sx); if (d < bd) { bd = d; best = sh; } }
     let pts;
     if (sp.lot) {   // a place of a car park: between the cars to the walk in front of the shop and along it to the door; from a public car park to the sidewalk of the avenue

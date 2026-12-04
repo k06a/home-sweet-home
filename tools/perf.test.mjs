@@ -7,6 +7,7 @@
 // · the verdict: the same build against itself passes (two turns alone would fail it most of the time), a slow build fails, and only
 //   the scenario under suspicion is run again.
 import { game } from './gen/load.mjs';
+import { read as readProf } from './cpuprof.mjs';
 import { fold, compare as compareN, ab, markdown, overBudget, again, METRICS, TURNS } from './perf.lib.mjs';
 const compare = (A, B) => compareN(A, B, { turns: 2 });   // (what counts by its size; how many turns a verdict needs is tested after)
 let fail = 0; const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) fail++; };
@@ -30,6 +31,35 @@ ok(Object.keys(W.PERF_BUDGET).filter(l => !/^\(/.test(l) && l !== 'gl.upload').e
     ok(a && b && Math.abs(a.mean - 6) < .01 && Math.abs(b.mean - 4) < .01, `own time: outer ${a && a.mean} ms (6), inner ${b && b.mean} ms (4)`);
     ok(r.dark < .01 && Math.abs(r.cpu.mean - 10) < .01, `the clocks add up to the frame (frame ${r.cpu.mean} ms of 10, dark ${r.dark} ms)`);
   } finally { performance.now = real; }
+}
+// the makers: what is made once for a place and kept (the plan of a settlement, its census, its walking grid) has a clock of its own, so
+// a long frame names the making and not the system that happened to ask first. An iPhone's drive on build 548 had Folk.update 208 ms in
+// one frame; the same drive profiled in the cloud: 210 ms of such a frame is the making of a plan (Settle.make), asked there by the road traffic of Town.update
+{
+  const real = performance.now; let T = 2000; performance.now = () => T;
+  const S = W.G.Settle, make0 = S.make;
+  try {
+    S.make = function () { T += 200; return null; };
+    const o = { update() { T += 3; S.make(); } };
+    W.G.FakeSys = o; P.hooked = false; P.hook(); delete W.G.FakeSys;
+    P.begin('makers'); P.fb(performance.now()); o.update(); P.fe(); const r = P.end();
+    const a = r.sys['FakeSys.update'], b = r.sys['Settle.make'];
+    ok(a && b && Math.abs(a.mean - 3) < .01 && Math.abs(b.mean - 200) < .01, `a maker called by a system has its own line: the system ${a && a.mean} ms (3), the making ${b ? b.mean : 'no clock'} ms (200)`);
+  } finally { performance.now = real; S.make = make0; }
+  ok(P.worst({ spikeList: [{ f: 3, ms: 40.2, top: [['A.update', 30]] }, { f: 9, ms: 301.7, top: [['Settle.make', 209.8], ['Estate.place', 56.2]] }] }) === ' · the longest frame 302 ms: Settle.make 210, Estate.place 56' && P.worst({ spikeList: [] }) === '', 'the line of a scenario on the page names the longest frame and what grew in it');
+  ok(W.PERF_MAKE.length >= 3 && W.PERF_MAKE.every(([n, k]) => typeof W.G[n][k] === 'function' && W.G[n][k].__perf), `every maker listed is a function of the game with a clock on it (${W.PERF_MAKE.map(m => m.join('.')).join(', ')})`);
+}
+// what the time of one function is made of (tools/cpuprof.mjs, IN=): a made-up profile of a frame that calls a system, which calls a
+// maker, which calls a helper; the helper is also called from elsewhere, and that time is not the system's
+{
+  const cf = (functionName, lineNumber) => ({ functionName, url: 'x.js', lineNumber });
+  const prof = { nodes: [{ id: 1, callFrame: cf('(root)', 0), children: [2, 6] }, { id: 2, callFrame: cf('frame', 1), children: [3] }, { id: 3, callFrame: cf('update', 10), children: [4] },
+    { id: 4, callFrame: cf('plan', 20), children: [5] }, { id: 5, callFrame: cf('helper', 30) }, { id: 6, callFrame: cf('update', 50), children: [7] }, { id: 7, callFrame: cf('helper', 30) }],
+    samples: [3, 4, 5, 5, 7, 2], timeDeltas: [1000, 2000, 3000, 4000, 16000, 32000] };
+  const all = readProf(prof), sys = readProf(prof, 'update:10'), any = readProf(prof, 'update'), u = (R, k) => R.under.get(k) || 0;
+  ok(all.work === 58 && u(all, 'helper\tx.js\t30') === 23, `a profile whole: ${all.work} ms of work (58), the helper ${u(all, 'helper\tx.js\t30')} ms wherever it is called (23)`);
+  ok(sys.work === 10 && u(sys, 'plan\tx.js\t20') === 9 && u(sys, 'helper\tx.js\t30') === 7 && !u(sys, 'frame\tx.js\t1'), `inside one function by name and line: ${sys.work} ms (10), the maker under it ${u(sys, 'plan\tx.js\t20')} (9), the helper ${u(sys, 'helper\tx.js\t30')} (7: not its 16 ms elsewhere), nothing above it`);
+  ok(any.work === 26, `by the name alone every function of that name counts (${any.work} ms of 26)`);
 }
 // ---- whose the draw calls are: the innermost system with a clock, the shadow pass apart; a system's draws can be left out; and what
 // the drawing of each system costs, found by leaving it out (Perf.gpu), on a made-up card whose costs are known ----

@@ -44,12 +44,14 @@ async function once(html, label, scen = SCEN) {
       g.drawElements = (m, n) => { S.draws++; S.tris += n / 3; }; g.drawArrays = (m, f, n) => { S.draws++; S.tris += n / 3; };
       g.drawElementsInstanced = (m, n, t, o, k) => { S.draws++; S.tris += n / 3 * k; }; g.drawArraysInstanced = (m, f, n, k) => { S.draws++; S.tris += (n - 2) * k; };
     });
-    let cdp = null, wks = [];
+    let cdp = null, wks = [], pname = '';
     if (PROF) {
       cdp = await page.createCDPSession(); await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
       await page.exposeFunction('__perfMark', async (k, name) => {
-        if (k === 'b') { await cdp.send('Profiler.start'); for (const w of page.workers()) { try { await w.client.send('Profiler.enable'); await w.client.send('Profiler.start'); wks.push(w.client); } catch (e) {} } }
+        if (k === 'b') { pname = name; await cdp.send('Profiler.start'); for (const w of page.workers()) { try { await w.client.send('Profiler.enable'); await w.client.send('Profiler.start'); wks.push(w.client); } catch (e) {} } }
         else { const m = (await cdp.send('Profiler.stop')).profile, ws = []; for (const c of wks) ws.push(await c.send('Profiler.stop').then(r => r.profile).catch(() => null)); wks = [];
+          // (the whole profiles are kept beside the report: node tools/cpuprof.mjs OUT/<build>-<scenario>.cpuprofile says what the time of a system is made of)
+          const pf = n => path.join(OUT, `${String(label || 'run').replace(/[^\w.-]+/g, '_')}-${pname || name || 'scen'}${n}.cpuprofile`); try { fs.writeFileSync(pf(''), JSON.stringify(m)); ws.forEach((w, i) => { if (w) fs.writeFileSync(pf('-w' + i), JSON.stringify(w)); }); } catch (e) {}
           const all = new Map(); for (const p of ws) for (const [f, v] of topOf(p)) all.set(f, (all.get(f) || 0) + v);
           return JSON.stringify({ main: topOf(m), workers: [...all].sort((a, b) => b[1] - a[1]).slice(0, 15) }); }
       });

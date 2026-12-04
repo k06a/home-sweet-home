@@ -307,7 +307,7 @@ const Navi = {
   town0(w, s, a, b, J) {
     const end = a === J.a || b === J.b;
     if (!s.plan && !end && !this.full && Math.hypot(s.x - J.a[0], s.z - J.a[1]) > s.R + 1500) return [a, [s.x, s.z], b];
-    const P = Settle.plan(w, s); if (!P) return [a, b];
+    const P = Settle.own(w, s); if (!P) return [a, b];   // (a way asked by the player's hand does not wait for a worker: the plan is made here)
     const G = this.tg(P, s.kind), car = J.car;
     if (!G) { const q = this.streets(w, s, a, b, car); return q || (car ? null : [a, [s.x, s.z], b]); }   // a town of an old world: its street mask
     const NA = this.near(G, a[0], a[1], car), NB = this.near(G, b[0], b[1], car); let sa = null, sb = null, bd = 1e9;
@@ -513,7 +513,7 @@ const Navi = {
   // is not a street is). The lane of a point is what the width of its street allows. null when one of the two is far from any street or they
   // are not joined.
   streets(w, s, p, q, car) {
-    const P = Settle.plan(w, s); if (!P || !P.m) return null;
+    const P = Settle.own(w, s); if (!P || !P.m) return null;
     const G = 2, S = P.S, N = Math.ceil(S / G), K = car ? '_drv' : '_wlk', vil = s.kind === 0; let ok = P[K];
     if (!ok) { ok = P[K] = new Uint8Array(N * N); const m = P.m; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i * G, z = j * G; if (x >= S || z >= S) continue; const v = m[z * S + x]; ok[j * N + i] = (car ? this.drv(v, vil, P.sqp) : v === SM.ROAD || v === SM.LINE || v === SM.PLAZA || v === SM.PATH || v === SM.LOT) ? 1 : 0; } }
     let cl = P[K + 'c'];

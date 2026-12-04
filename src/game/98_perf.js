@@ -14,6 +14,10 @@
 // take at 60 fps; over-budget systems lead the report.
 const PERF_HOOK = /^(tick|update|draw|draw3d|frame|step|work|hear|mind|keep|scene|casters|pick|third|eye|focus|begin|end|sky|main|bind|flyTick|meTick|trim|sample|compose|roads|plans|drawRoads|place|marks|over|under|roof)$/;
 const PERF_LAND = ['update', 'gen', 'meshChunk', 'remesh', 'buildGroup', 'lodPlan', 'lodPlanU', 'lodPump', 'lodOne', 'lodTile', 'lodFeed', 'lodData', 'lightTick', 'populate', 'trim', 'extra', 'modPump', 'gotGen', 'drawPass', 'drawU', 'drawFurn', 'drawTransp', 'raycast', 'cool'];
+// the makers a frame system may call: what is made once for a place and kept (the plan of a settlement, its census, its walking grid,
+// the ground record of a village or of a grown town, the model of a car put together from parts).
+// Each has its own clock, so a long frame names the making and not the system that happened to ask first
+const PERF_MAKE = [['Settle', 'make'], ['Folk', 'pop'], ['Folk', 'nav'], ['Vill', 'make'], ['Weave', 'make'], ['Cars', 'it']];
 const PERF_READ = /^(col|get|solid|occAt|peek|firm|rooted|read|spy|<anonymous>)$/;   // the frames of a read of a block itself (Perf.read)
 // the mean ms a system may take per frame at 60 fps (16.7 ms: about 10 for the CPU, the rest for the browser and the GPU's own queue)
 const PERF_BUDGET = { 'Land.gen': 0, 'Land.lightTick': 1, 'Land.update': 1, 'Land.lodPump': 1, 'Land.meshChunk': 1, 'Walk.update': 1.5, 'Walk.scene': 2.5, 'Walk.casters': .8, 'Shadow.update': .5, 'Town.update': 1, 'Town.draw': 1, 'BigMap.tick': 1, 'gl.upload': .8, '(dark)': .5, '(frame)': 10 };
@@ -40,6 +44,7 @@ const Perf = {
       for (const k of Object.keys(o)) if (PERF_HOOK.test(k)) wrap(o, k, name + '.' + k);
       const pr = Object.getPrototypeOf(o); if (pr && pr !== Object.prototype && !seen.has(pr)) for (const k of Object.keys(pr)) if (PERF_HOOK.test(k) && !Object.prototype.hasOwnProperty.call(o, k)) wrap(pr, k, name + '.' + k);   // BigMap inherits Minimap
     }
+    for (const [n, k] of PERF_MAKE) if (G[n] && typeof G[n] === 'object') wrap(G[n], k, n + '.' + k);
     if (typeof Land !== 'undefined') for (const k of PERF_LAND) { if (typeof Land.prototype[k] === 'function') wrap(Land.prototype, k, 'Land.' + k); else this.miss.push('Land.' + k); }
     if (typeof Render !== 'undefined') wrap(Render, 'frame', 'Render.frame');
     if (typeof LodPool !== 'undefined') wrap(LodPool, 'done', 'LodPool.done');
@@ -259,7 +264,9 @@ const Perf = {
     this.put(home.x, home.y, home.z, home.yaw, 0); W.night = false; this.say(this.memLine(this.mem()));
     return out;
   },
-  line(r) { return r.skip ? `${r.name}: skipped` : `${r.name.padEnd(7)} ${String(r.fps).padStart(6)} fps · CPU p50 ${r.cpu.p50} p95 ${r.cpu.p95} max ${r.cpu.max} ms · ${r.spikes} spikes · miss ${(r.miss * 100).toFixed(0)}% · sync gens ${r.gens}${r.reads ? ` · READ GENS ${r.reads}` : ''}${r.blind ? ` · blind reads ${r.blind} (${r.blindBy.slice(0, 3).map(e => e[0] + ' ×' + e[1]).join(', ')})` : ''} · up ${r.upMB} MB/s · ${r.draws} draws · over: ${r.over.slice(0, 3).map(o => o[0] + ' ' + o[1]).join(', ') || 'none'}`; },
+  line(r) { return r.skip ? `${r.name}: skipped` : `${r.name.padEnd(7)} ${String(r.fps).padStart(6)} fps · CPU p50 ${r.cpu.p50} p95 ${r.cpu.p95} max ${r.cpu.max} ms · ${r.spikes} spikes · miss ${(r.miss * 100).toFixed(0)}% · sync gens ${r.gens}${r.reads ? ` · READ GENS ${r.reads}` : ''}${r.blind ? ` · blind reads ${r.blind} (${r.blindBy.slice(0, 3).map(e => e[0] + ' ×' + e[1]).join(', ')})` : ''} · up ${r.upMB} MB/s · ${r.draws} draws · over: ${r.over.slice(0, 3).map(o => o[0] + ' ' + o[1]).join(', ') || 'none'}${this.worst(r)}`; },
+  // the longest of the frames that stood out, with what grew in it (a maker among them is work in the wrong place: PERF_MAKE)
+  worst(r) { let w = null; for (const s of r.spikeList || []) if (!w || s.ms > w.ms) w = s; return w ? ` · the longest frame ${Math.round(w.ms)} ms: ${w.top.map(t => t[0] + ' ' + Math.round(t[1])).join(', ')}` : ''; },
   // ---- on a device: ?perf (live) or ?perf=a,b (scenarios) ----
   out: null, log: [],
   // what 📋 copies: the lines on the screen and the numbers; while a run goes on it says so (the numbers come with its end)

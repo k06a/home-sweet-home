@@ -195,9 +195,9 @@ const LodPool = {
   // a fact of the seed about a cell (Facts below: what sails from the port of a settlement cell, the chairlift of a cell of the ski
   // grid), worked out by a worker, always the last one (what it found on the way stays with its land, and the first keeps the lava);
   // 0 when there is none
-  fact(L, kind, gx, gz) {
+  fact(L, kind, gx, gz, due) {
     if (!this.ok || !this.ws || !this.ws.length || !L.pid) return 0; const b = this.ws[this.ws.length - 1];
-    const j = ++this.seq; try { b.postMessage({ t: 'fact', k: kind, id: L.pid, j, gx, gz, p: L.dueAll() }); } catch (e) { return 0; } b.busy++; return j;   // (due after the land: nobody waits to see a fact)
+    const j = ++this.seq; try { b.postMessage({ t: 'fact', k: kind, id: L.pid, j, gx, gz, p: due != null ? Math.min(due, L.dueAll()) : L.dueAll() }); } catch (e) { return 0; } b.busy++; return j;   // (due after the land: nobody waits to see a fact; a kind somebody does wait for says when, Facts.kind)
   },
   // the heights of a road far away (74_town_far.js: the cars on it are drawn at them), worked out in the least busy worker; 0 when there is none
   roadH(L, r) {
@@ -238,7 +238,7 @@ const LodPool = {
     if (m.mem) { if (m.dbg) w.mdbg = m.dbg; w.mem = m.js + m.cpu; w.mland = m.land; w.mtop = m.top; w.mheld = m.held; w.memQ = 0; let n = 0; for (const o of this.ws) n += o.mem || 0; Mem.wk = n; this.renew(); return; }
     if (m.lava) { Lava.got(m); return; }
     if (m.ship) { w.busy--; Ships.got(m); return; }
-    if (m.fact) { w.busy--; Facts.took(m); return; }
+    if (m.fact) { w.busy--; Facts.took(m, w); return; }
     if (m.rdh) { w.busy--; RdFar.got(m); return; }
     if (m.ffk) { w.busy--; FarmFolk.got(m); return; }
     if (m.fall) { w.busy--; Crash.solved(m.j, m.fall); return; }
@@ -281,7 +281,12 @@ const LodPool = {
     if (m.t === 'lava' && m.free) { Lava.wk = null; LavaW.free(); return null; }
     if (m.t === 'lava') { try { return Lava.serve(this.lands.get(m.id), m); } catch (e) { Lava.wk = null; return { j: m.j, lava: 1, err: String(e && e.stack || e) }; } }
     if (m.t === 'ship') { try { return Ships.serve(m); } catch (e) { return { j: m.j, ship: 1, err: String(e && e.stack || e) }; } }
-    if (m.t === 'fact') { const a = { j: m.j, fact: 1, k: m.k, id: m.id, gx: m.gx, gz: m.gz, r: null }; try { const L = this.gland(m.id); if (L) a.r = Facts.kinds[m.k].make(L.T, m.gx, m.gz); else a.gone = 1; } catch (e) { a.err = String(e && e.stack || e); } return a; }
+    if (m.t === 'fact') {   // (with the colours this thread made since its last answer, as a column has them: a fact may hold block ids, Settle.take)
+      const a = { j: m.j, fact: 1, k: m.k, id: m.id, gx: m.gx, gz: m.gz, r: null, at: 0, add: null }, L = this.gland(m.id);
+      try { if (L) a.r = Facts.kinds[m.k].make(L.T, m.gx, m.gz, L); else a.gone = 1; } catch (e) { a.err = String(e && e.stack || e); }
+      if (L) { a.at = L.gsent; if (L.pal.length > a.at) { a.add = L.pal.slice(a.at); L.gsent = L.pal.length; } }
+      return a;
+    }
     if (m.t === 'ffk') { let v = null; const L = this.gland(m.id); try { if (L) v = FarmFolk.answer(L, m); } catch (e) { v = null; } return { j: m.j, ffk: 1, id: m.id, k: m.k, v, gone: L ? 0 : 1 }; }   // (a failure: no farmers known there)
     if (m.t === 'rdh') {   // (a failure is an answer with no heights: the page asks no more for that road)
       // (with the islands of its roundabouts, which the lanes go round: both come from the plans of its junctions, Xing.isl1)
@@ -308,7 +313,9 @@ const Facts = {
   // answer; peek(T, gx, gz): what the page's own generator knows already (undefined: nothing: it made the land there itself, or a tool asked it) }
   kinds: {},
   w: null, got: new Map(), ask: new Map(), n: {}, own: 0,
-  kind(name, make, take, peek) { this.kinds[name] = { make, take: take || null, peek: peek || null }; },
+  // opt.held: the fact is kept where `take` puts it and nowhere else (the plan of a settlement lives on the settlement and is let go
+  // with it: peek answers for it); opt.due(L): seconds in which a worker should have it (by default after all the land asked of it)
+  kind(name, make, take, peek, opt) { this.kinds[name] = Object.assign({ make, take: take || null, peek: peek || null, held: 0, due: null }, opt); },
   reset(w) { this.w = w; this.got = new Map(); this.ask = new Map(); this.n = {}; this.own = 0; },
   key(kind, gx, gz) { return kind + ' ' + gx + ' ' + gz; },
   has(kind, gx, gz) { return this.got.has(this.key(kind, gx, gz)); },
@@ -319,25 +326,28 @@ const Facts = {
   get(kind, gx, gz) {
     const G = this.got, k = this.key(kind, gx, gz), r = G.get(k); if (r !== undefined) return r;
     const L = this.w, A = this.ask, K = this.kinds[kind]; if (!L || !L.inf) return undefined;
-    if (K.peek) { const q = K.peek(L.T, gx, gz); if (q !== undefined) { G.set(k, q); return q; } }
+    if (K.peek) { const q = K.peek(L.T, gx, gz); if (q !== undefined) { if (!K.held) G.set(k, q); return q; } }
     const pool = LodPool.use(L);   // (the workers are started by whoever needs them first)
     if (!pool && A.size) { A.clear(); this.n = {}; }   // the workers are gone: what they were asked is asked anew
     if (A.has(k)) return undefined;
-    const j = !pool ? 0 : (this.n[kind] | 0) < FACT_ASK ? LodPool.fact(L, kind, gx, gz) : -1;
+    const j = !pool ? 0 : (this.n[kind] | 0) < FACT_ASK ? LodPool.fact(L, kind, gx, gz, K.due ? K.due(L) : undefined) : -1;
     if (j > 0) { A.set(k, j); this.n[kind] = (this.n[kind] | 0) + 1; }
     if (j || this.own <= 0) return undefined;
-    this.own--; return this.put(kind, gx, gz, K.make(L.T, gx, gz));
+    this.own--; return this.put(kind, gx, gz, K.make(L.T, gx, gz, L));
   },
-  put(kind, gx, gz, r) {
+  // (M: the ids of the worker that made it → the page's, Land.wmap; none for what the page made itself)
+  put(kind, gx, gz, r, M) {
     if (r === undefined) r = null; if (this.got.size > 4000) this.got.clear();   // (a long journey: the oldest are asked again when somebody comes back)
-    this.got.set(this.key(kind, gx, gz), r); const t = this.kinds[kind].take; if (t) t(this.w.T, gx, gz, r); return r;
+    const K = this.kinds[kind]; if (!K.held || r === null) this.got.set(this.key(kind, gx, gz), r); if (K.take) K.take(this.w.T, gx, gz, r, this.w, M || null); return r;
   },
   // a worker's answer (an answer for a world that is gone, or asked twice, is dropped). A failure there has a name in the report and
   // leaves the cell with nothing: the page does not try the same thing in a frame
-  took(m) {
-    const L = this.w, k = this.key(m.k, m.gx, m.gz); if (!L || m.id !== L.pid || this.ask.get(k) !== m.j) return; this.ask.delete(k); this.n[m.k]--;
+  took(m, wk) {
+    const L = this.w, k = this.key(m.k, m.gx, m.gz); if (!L || m.id !== L.pid) return;
+    const M = wk && m.add !== undefined ? L.wmap(wk, m) : null;   // (the colours the worker made on the way come with every answer, also with one nobody waits for)
+    if (this.ask.get(k) !== m.j) return; this.ask.delete(k); this.n[m.k]--;
     if (m.err || m.gone) { Guard.fail('Facts.' + m.k, Object.assign(new Error('the ' + m.k + ' of cell ' + m.gx + ',' + m.gz + ': ' + String(m.err || 'no answer').split('\n')[0]), { stack: String(m.err || '') })); this.got.set(k, null); return; }
-    this.put(m.k, m.gx, m.gz, m.r);
+    this.put(m.k, m.gx, m.gz, m.r, M);
   },
 };
 // ---------- the settlements of a world, made once for all the threads ----------
@@ -2215,12 +2225,17 @@ class Land {
   // and a forest fire (Fire). A column under one (or next to it: the mesher reads the border) is made here; one a worker was making when the
   // layer came over it is thrown away when it arrives (gotGen), since the layer redraws only the columns that are in the land (Lava.redraw, Fire.mark)
   hot(cx, cz) { const x0 = cx * 16 - 16, z0 = cz * 16 - 16; return Lava.over(Lava.pic, x0, z0, x0 + 48, z0 + 48) || Fire.over(x0, z0, x0 + 48, z0 + 48); }
-  // a column from a worker: it joins the land as if made here, unless it was made here meanwhile or the player has gone far away
-  gotGen(J, m, wk) {
-    // the ids of that worker → the page's: the same up to the palette the page had when it told the worker about the land; the colours the
-    // worker made since are added here (in the page's order, so they may get other ids: then the column is mapped)
+  // the ids of a worker → the page's: the same up to the palette the page had when it told the worker about the land; the colours the
+  // worker made since come with its answers (at, add) and are added here, in the page's order, so they may get other ids: then what
+  // the answer holds is mapped (a column: gotGen; the plan of a settlement: Settle.take)
+  wmap(wk, m) {
     let M = this.gmaps.get(wk); if (!M) { M = { map: new Uint16Array(65536), lo: 65536 }; for (let i = 0; i < this.wpal; i++) M.map[i] = i; this.gmaps.set(wk, M); }
     if (m.add) for (let i = 0; i < m.add.length; i++) { const a = m.at + i, id = M.map[a] = this.bid(m.add[i][0], m.add[i][1]); if (id !== a && a < M.lo) M.lo = a; }
+    return M;
+  }
+  // a column from a worker: it joins the land as if made here, unless it was made here meanwhile or the player has gone far away
+  gotGen(J, m, wk) {
+    const M = this.wmap(wk, m);
     const k = J.g; if (this.gpend.get(k) !== m.j) return; this.gpend.delete(k);
     const need = this.gneed.delete(k);   // to be drawn, not only a neighbour of what is drawn
     if (!m.bad && this.hot(J.cx, J.cz)) m.bad = 'hot';   // lava or a fire came over it meanwhile: made here, with them (not for good: only while they last)

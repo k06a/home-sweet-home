@@ -318,7 +318,9 @@ else if (!IN_WORKER && Mem.died) setTimeout(() => toast(tr('🧠 Игре не �
 // Everything else is answered at once, in the order it comes.
 if (IN_WORKER) {
   globalThis.G = { LodPool, Mem };   // (what a test reaches in a worker, as window.G on the page: tools/poolwatch.test.mjs makes an answer fail)
-  const one = m => { let r; try { r = LodPool.serve(m); } catch (err) { r = { j: m.j, q: m.t, err: String(err && err.stack || err) }; }   /* q: what was asked, so the page settles that question alone (LodPool.bad) */ if (r) postMessage(r, r.tr ? r.tr : r.d ? ([r.d.buf, r.d.sbuf, r.d.gbuf].filter(Boolean)) : []); };
+  const one = m => { let r; try { r = LodPool.serve(m); } catch (err) { r = { j: m.j, q: m.t, err: String(err && err.stack || err) }; }   /* q: what was asked, so the page settles that question alone (LodPool.bad) */ if (!r) return;
+    // (an answer that is not plain data cannot be sent: the page is told so, or it would wait for it for ever. A fact says which one)
+    try { postMessage(r, r.tr ? r.tr : r.d ? ([r.d.buf, r.d.sbuf, r.d.gbuf].filter(Boolean)) : []); } catch (err) { const e = 'the answer could not be sent: ' + String(err && err.message || err); postMessage(m.t === 'fact' ? { j: m.j, fact: 1, k: m.k, id: m.id, gx: m.gx, gz: m.gz, r: null, err: e, at: r.at, add: r.add } : { j: m.j, q: m.t, err: e }); } };   // (the colours it made go all the same: the next answer counts on them)
   // the worker's queue (JobQ, 29_jobs.js): the job due first is made next; between two jobs the messages that came meanwhile are read,
   // so a cancel ('x') or a new deadline ('p') from the page reaches a job that still waits. A job that was cancelled is answered with
   // its number (the page frees the hand that held it); one that has begun is made and answered as ever.

@@ -3,6 +3,30 @@
 // and once after an update ("What's new"). A PR adds its entry under the number it expects; the merge queue (tools/queue.mjs)
 // gives it the number it really gets and writes this file.
 export const NOTES = {
+  558: {
+    ru: ["🏘️ Подъезд к городу больше не даёт рывка: план поселения, перепись жителей и сетку их пешеходных путей теперь делает поток-генератор, а кадр только читает готовое. Раньше первый кадр у города создавал всё это на странице: 158–420 мс на план, ещё 54–144 на сетку путей и 15–47 на перепись. На iPhone это был кадр в 208 мс, записанный на жителей",
+      "📡 План спрашивается заранее, за 1200 клеток до города (8 секунд на 108 км/ч), поэтому к приезду он уже на месте, и жители появляются сразу",
+      "🎨 Поток и страница нумеруют цвета блоков по-разному, каждый в порядке встречи, поэтому страница переводит все номера блоков плана в свои. Тест сравнивает принятый план с собственным поле в поле: 27 городов без браузера и три в самой игре",
+      "🧠 Список хранимых планов отпускает тот, который дольше всех не читали, а не самый старый: план города, где стоит игрок, больше не выгружается первым и не пересоздаётся в кадре",
+      "🛟 Если поток не ответил, сбой получает имя в отчёте, а страница делает план сама. Колонка под телом игрока по-прежнему строится сразу, вместе с планом своего города: так бывает после телепорта или очень быстрого полёта",
+      "🧪 Тесты planx и planfact: влёт в город без единого создания плана, переписи и сетки в кадре; сбой потока; план, сделанный вне кадра",
+      "⏱️ Профилировщик теперь называет то, что создаётся внутри кадра: план поселения, перепись его жителей, сетка пешеходных путей, запись земли деревни и модель машины получили собственные часы. Раньше их время записывалось на систему, которая спросила первой: на iPhone кадр 208 мс значился за жителями, а в нём создавались план города и сетка путей",
+      "📋 Строка сценария на странице ?perf теперь называет самый длинный кадр и что в нём выросло, например: 391 мс, план города 158, сетка путей 144, жители 85",
+      "🔬 Запуск с PROF=1 сохраняет профиль каждого сценария, а tools/cpuprof.mjs с IN=функция:строка считает только время внутри одной функции: видно, из чего состоит длинный кадр системы",
+      "🗺️ В карте производительности новая строка на очереди: модель машины запекается при первом появлении (330 мс за 12 секунд езды в облаке)",
+      "🧪 Тесты: создание, вызванное системой, получает свою строку; у каждого производителя из списка есть часы; время внутри одной функции на выдуманном профиле"],
+    en: ["🏘️ Coming up to a town no longer jolts: the plan of a settlement, the census of its people and the grid of their walking ways are now made by a generator thread, and a frame only reads what is ready. The first frame near a town used to make all of it on the page: 158–420 ms for the plan, 54–144 more for the walking grid and 15–47 for the census. On an iPhone this was a frame of 208 ms booked to the residents",
+      "📡 The plan is asked for ahead, 1200 cells before the town (8 seconds at 108 km/h), so it is there on arrival and the people appear at once",
+      "🎨 A thread and the page number the colours of blocks differently, each in the order it meets them, so the page turns every block number of the plan into its own. A test compares the plan taken with the page's own, field by field: 27 towns without a browser and three in the game itself",
+      "🧠 The list of kept plans lets go the one read longest ago, not the oldest: the plan of the town the player stands in is no longer the first to go, to be made again inside a frame",
+      "🛟 When a thread does not answer, the failure has a name in the report and the page makes the plan itself. The column under the player's body is still built at once, with the plan of its town: after a teleport or a very fast flight",
+      "🧪 Tests planx and planfact: flying into a town without one making of a plan, a census or a walking grid inside a frame; a thread's failure; a plan made outside a frame",
+      "⏱️ The profiler now names what is made inside a frame: the plan of a settlement, the census of its people, the grid of their walking ways, the ground record of a village and the model of a car have clocks of their own. Their time used to be booked to the system that asked first: on an iPhone a frame of 208 ms stood against the residents, and inside it the plan of a town and its walking grid were being made",
+      "📋 The line of a scenario on the ?perf page now names the longest frame and what grew in it, for example: 391 ms, the plan of the town 158, the walking grid 144, the residents 85",
+      "🔬 A run with PROF=1 keeps the profile of each scenario, and tools/cpuprof.mjs with IN=function:line counts only the time inside one function: what a system's long frame is made of",
+      "🗺️ A new row of the performance map is next in line: the model of a car is baked when it first appears (330 ms in 12 seconds of the cloud's drive)",
+      "🧪 Tests: a making called by a system has its own line; every maker listed has a clock; the time inside one function of a made-up profile"],
+  },
   557: {
     ru: ["🚕 К каждой станции ведёт дорога: от бордюра привокзальной площади перед вокзалом до улиц своего города. Раньше станции стояли за городом без единой дороги, и такси, автобус или пожарная машина доехать до поезда не могли (критик мира: дорога не доходила ни до одной из 20 станций)",
       "🔄 В большом городе дорога от вокзала выходит на кольцевую через круговой перекрёсток, как любая дорога этого города; у городка это короткий подъезд от крайней улицы",

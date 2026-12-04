@@ -7,6 +7,7 @@
 // The rest of the game only calls four hooks: Settle.pad (Terr.at), Settle.draw (Land.gen),
 // Settle.lodSurf / Settle.lodBox (Land.buildLod), plus Settle.label for the on-screen place name.
 const ST_G = 1600, ST_SK = 96;
+const ST_AHEAD = 1200;   // cells: the plan of a settlement is asked of a worker when the player is this near its disc (8 s at 108 km/h; Settle.near)
 // (31_terrgeo.js) how much a cell wants each kind of place it has (a river bank, the sea coast, a lake shore,
 // a mountain valley, open land), and how many spots of the cell are looked at
 const ST_GEO = { river: 4, coast: 4, lake: 2, mount: .6, plain: 1, mouth: 7, bay: 5, island: 6, conf: 4.5 }, ST_GEO_TRY = 5, ST_CEN_TRY = 12;
@@ -92,8 +93,12 @@ const ST_HAM = .5;   // of the cells of order 0 that hold anything, the share of
 // the page and in each worker). Above n records, one that nothing has read for age seconds and that has no built plan is let go: it is
 // made again, the same, if the place is asked once more. Bounded by what is in use now, not by where the player has been.
 const ST_KEEP = { n: 48, age: 90 };
+// Where the block ids of a plan are (Settle.take): the tables of ids (P.I and the table of each facade, every number in them), the
+// volumes of the buildings, the boxes, the paving of the squares, and the two lists of surfaces. tools/planx.test.mjs makes the plans
+// of towns of every style under two palettes and fails on a field with an id that is not here (and on one here that holds none).
+const PLAN_IDS = { vol: ['ac', 'aw', 'fl', 'gl', 'gm', 'pl', 'rid', 'sl', 'w2', 'wl'], box: 6, list: ['pv'], pv: ['a', 'b', 'd'], arr: ['sf', 'lf'] };
 const Settle = {
-  on: true, stamp: 0, lru: [], now: 0,
+  on: true, stamp: 0, lru: [], now: 0, used: 0,
   // SIZE_GW: the orders of the cells of a region (2^ST_ORD cells a side: the R chunk of 30_lv.js), a record made once per world. It reads
   // only the macro field of the sea inside its own region (Terr.geoE, 9 points a cell), never the relief. The centre of a block of an order
   // is the centre of one of its four blocks of the order below (so a centre of an order is a centre of every order below it: the nesting
@@ -276,8 +281,24 @@ const Settle = {
   label(T, x, z) { const s = this.at(T, x, z); if (!s || Math.hypot(x - s.x, z - s.z) >= s.R) return ''; const sh = s.plan && Venue.at(s.plan, x, z), gg = !sh && s.plan && Garage.at(s.plan, x, z); if (gg) return tr('🅿️ Многоэтажная парковка · {0## этаж|# этажа|# этажей|# этажа}', '🅿️ Multi-storey car park · {0## level|# levels}', gg.K + 1); return sh ? Venue.name(sh.kind) + ' · ' + Venue.hours(sh.kind) : ST_KIND_UI[s.kind][1] + ' ' + ST_KIND_UI[s.kind][0] + ' ' + s.name + (s.cu ? ' ' + CULT_BY[s.cu].e : '') + (s.plan && s.plan.zoneAt ? ' · ' + (q => q.e + ' ' + q.nm)(Urban.at(s.plan, x, z)) : ''); },
 
   // ---- the plan ----
+  // The plan of s for a reader. Inside a frame of the game a plan is never made (158 to 420 ms in one piece, and the census and the
+  // walking grid of its people after it): it is asked of a worker, which builds the columns of the town and has made it already, and
+  // until it comes there is none (null: the systems of the frame wait for it). The land's own scopes make it as ever (a column the page
+  // builds itself), and so does everything outside a frame: a worker, a tool, a test. A worker's failure is answered with nothing:
+  // then the page makes it.
   plan(L, s) {
-    if (s.plan) return s.plan;
+    if (s.plan) return s.pu = ++this.used, s.plan;
+    if (typeof Land !== 'undefined' && Land.fr && !L.sg && this.asks(L, s)) { const r = Facts.get('plan', s.gx, s.gz); if (s.plan) return s.plan; if (r === undefined) return null; }   // (a fact that is there was peeked: s.plan)
+    return this.make(L, s);
+  },
+  // The plan of s for the one who makes the town itself or cannot go on without it (the columns and the far tiles of the town, a way
+  // asked by the player's hand): made here when it is not there, in a frame too.
+  own(L, s) { return s.plan ? (s.pu = ++this.used, s.plan) : this.make(L, s); },
+  // The plan of s made aside, as it is at its making, for another thread (the fact 'plan' below): the plan a thread keeps gathers what
+  // the drawing of its land works out on the way (the rooms of a home, the hall of an inn, the ground of a circus), with block ids of
+  // this thread in it, and none of that crosses. `then(P)` runs while the new plan stands in for the kept one. The kept one stays.
+  fresh(L, s, then) { const P0 = s.plan; s.plan = null; try { const P = this.make(L, s, 1); if (then) then(P); return P; } finally { s.plan = P0; } },
+  make(L, s, aside) {
     const { ROAD, WALK, PLAZA, LINE, PATH, FIELD, FIELD2, PARK, WATER, YARD, BLD } = SM;
     const R = s.R, S = 2 * R + 1, m = new Uint8Array(S * S), rnd = RNG(s.seed), st0 = ST_STYLES[s.style], c = R, kind = s.kind, B = L.B;
     // The grammar of 36_arch.js: the character of a town is its regional culture with its own genes (36_cult.js); a settlement made
@@ -701,7 +722,47 @@ const Settle = {
     for (const b of P.bld) { const m = b.shop ? 10 : 0; add(b, b.x0 - m, b.z0 - m, b.x1 + m, b.z1 + m); }   // a shop reaches out: its terrace and sign stand on the pavement (47_venue.js)
     for (const b of P.boxes) add(b, b[0], b[2], b[3], b[5]);
     for (const t of P.trees) { const r = t.rr || 12; add(t, t.x - r, t.z - r, t.x + r, t.z + r); }
-    this.lru.push(s); const keep = typeof Mem !== 'undefined' && Mem.small() ? 8 : 14; while (this.lru.length > keep) this.lru.shift().plan = null;   // a city plan is a few MB: a phone keeps fewer (travelling fast visits one city after another)
+    if (!aside) this.kept(s);
+    return P;
+  },
+  // can the plan of s be asked of a worker of this land? (the land the game is in, endless, with workers; a settlement of the seed's grid)
+  asks(L, s) { return typeof Facts !== 'undefined' && Facts.w === L && L.inf && s.gx != null && !!Facts.kinds.plan && !!LodPool.use(L); },
+  // The plans of the settlements within ST_AHEAD of (x, z) are asked for ahead, so that a plan is there when the player comes
+  // (Town.update, about once a second): of the cells that are known (the player's own always is; a cell nobody has looked at is not
+  // looked at here, its site is not made in a frame). What does not wait for it is the player's own body: a column under it is made
+  // at once (the land's own scope), and with it the plan of its town, if the worker has not answered by then (a jump, a fast flight).
+  near(L, x, z) {
+    const T = L.T, M = T._stm, r = ST_AHEAD; if (!M) return;
+    for (let gz = Math.floor((z - r) / ST_G); gz <= Math.floor((z + r) / ST_G); gz++) for (let gx = Math.floor((x - r) / ST_G); gx <= Math.floor((x + r) / ST_G); gx++) {
+      const c = M.get((gx + 32768) * 65536 + (gz + 32768)), s = c && c.s;
+      if (s && !s.plan && Math.hypot(x - s.x, z - s.z) < s.R + r && this.asks(L, s)) Facts.get('plan', s.gx, s.gz);
+    }
+  },
+  // a city plan is a few MB: a phone keeps fewer (travelling fast visits one city after another). The one let go is the one read longest
+  // ago (s.pu), never the one in use: the town the player stands in is read every frame, and a plan let go there would leave the town
+  // without its people until a worker answers again
+  kept(s) {
+    s.pu = ++this.used; this.lru.push(s); const keep = typeof Mem !== 'undefined' && Mem.small() ? 8 : 14, a = this.lru;
+    while (a.length > keep) { let j = 0; for (let i = 1; i < a.length; i++) if (a[i].pu < a[j].pu) j = i; a.splice(j, 1)[0].plan = null; }
+  },
+  // ---- a plan crosses threads: made by a worker, which builds the columns of the town anyway, and taken by the page ----
+  // A plan is plain data but for four things, and they stay behind (cross): the land and the settlement it hangs on, which the taker has
+  // its own of; the toolkit of its squares and the dice of its districts, which only the making uses; the function that names the
+  // district of a point, made again from the zones (Urban.zoneFn). What its people need of it goes with it when the maker has worked it
+  // out: the census and the walking grid (77_folk.js). Its block ids are the maker's: a colour gets its id in the order a thread meets
+  // it. `map` turns them into the taker's (the worker's ids → the page's, Land.wmap), in the places PLAN_IDS lists.
+  cross(P) { const o = Object.assign({}, P); delete o.L; delete o.s; delete o._pk; delete o.zoneAt; if (o.urb) o.urb = { rc: o.urb.rc, c: o.urb.c, old: o.urb.old }; return o; },
+  take(L, s, P, map) {
+    if (map) {   // (none: the plan was made aside on this thread, its ids are this thread's)
+      const I = PLAN_IDS, seen = new Set(), tab = t => { if (!t || seen.has(t)) return; seen.add(t); for (const k in t) { const v = t[k]; if (typeof v === 'number') t[k] = map[v]; else if (Array.isArray(v)) for (let i = 0; i < v.length; i++) if (typeof v[i] === 'number') v[i] = map[v[i]]; } };
+      tab(P.I);
+      for (const b of P.bld) for (const v of b.vols) { if (seen.has(v)) continue; seen.add(v); for (const k of I.vol) if (v[k]) v[k] = map[v[k]]; if (v.F) tab(v.F.I); }
+      for (const b of P.boxes) { if (seen.has(b)) continue; seen.add(b); b[I.box] = map[b[I.box]]; }
+      for (const k of I.list) for (const o of P[k] || []) { if (seen.has(o)) continue; seen.add(o); for (const f of I[k]) if (o[f]) o[f] = map[o[f]]; }
+      for (const k of I.arr) { const a = P[k]; if (a) for (let i = 0; i < a.length; i++) a[i] = map[a[i]]; }
+    }
+    P.L = L; if (P.folk) P.s = s; if (P.zones && P.urb) Urban.zoneFn(P);
+    s.plan = P; this.kept(s);
     return P;
   },
 
@@ -1023,7 +1084,7 @@ const Settle = {
   keep(L, X0, Z0, kp, clr) {
     const T = L.T, s = this.at(T, X0, Z0);
     if (!s || s.x + s.R < X0 || s.x - s.R > X0 + 15 || s.z + s.R < Z0 || s.z - s.R > Z0 + 15) return;
-    const P = this.plan(L, s), m = P.m, S = P.S, { ROAD, WALK, PLAZA, LINE, PATH, LOT } = SM;
+    const P = this.own(L, s), m = P.m, S = P.S, { ROAD, WALK, PLAZA, LINE, PATH, LOT } = SM;
     for (let k = 0; k < 16; k++) { const lz = Z0 + k - P.oz; if (lz < 0 || lz >= S) continue; for (let i = 0; i < 16; i++) {
       const lx = X0 + i - P.ox; if (lx < 0 || lx >= S) continue; const v = m[lz * S + lx];
       if (v === ROAD || v === WALK || v === PLAZA || v === LINE || v === PATH || v === LOT) kp[k << 4 | i] = s.y + clr;
@@ -1034,7 +1095,7 @@ const Settle = {
   draw(L, X0, Z0, put) {
     const T = L.T, X1 = X0 + 15, Z1 = Z0 + 15, s = this.at(T, X0, Z0);
     if (!s || s.x + s.R < X0 || s.x - s.R > X1 || s.z + s.R < Z0 || s.z - s.R > Z1) return;
-    const P = this.plan(L, s), m = P.m, S = P.S, gy = s.y, B = L.B, I = P.I, sf = P.sf, R = P.wallR, { FIELD, FIELD2, WATER, YARD, PARK, ROAD, PATH, LINE, WALK } = SM;
+    const P = this.own(L, s), m = P.m, S = P.S, gy = s.y, B = L.B, I = P.I, sf = P.sf, R = P.wallR, { FIELD, FIELD2, WATER, YARD, PARK, ROAD, PATH, LINE, WALK } = SM;
     for (let z = Z0; z <= Z1; z++) { const lz = z - P.oz; if (lz < 0 || lz >= S) continue; for (let x = X0; x <= X1; x++) {
       const lx = x - P.ox; if (lx < 0 || lx >= S) continue; const v = m[lz * S + lx];
       if (R) {   // the town wall: a ring with battlements, open where a street passes
@@ -1098,7 +1159,7 @@ const Settle = {
     const x1 = X0 + N * step, z1 = Z0 + N * step, far = this.farOk(X0, Z0, step);
     for (const s of this.over(L.T, X0 - step, Z0 - step, x1, z1, [])) {
       if (far) { this.farSurf(this.far(L, s), X0, Z0, step, N, sf); continue; }
-      const P = this.plan(L, s), S = P.S, m = P.m;
+      const P = this.own(L, s), S = P.S, m = P.m;
       for (let k = 0; k < N; k++) { const lz = Math.floor(Z0 + (k - 1) * step + step / 2) - P.oz; if (lz < 0 || lz >= S) continue; for (let i = 0; i < N; i++) { const lx = Math.floor(X0 + (i - 1) * step + step / 2) - P.ox; if (lx < 0 || lx >= S) continue; const id = P.lf[m[lz * S + lx]]; if (id) sf[k * N + i] = id; } }
     }
   },
@@ -1107,7 +1168,7 @@ const Settle = {
   lodBox(L, X0, Z0, size, big, box, qb) {
     for (const s of this.over(L.T, X0, Z0, X0 + size - 1, Z0 + size - 1, [])) {
       if (big && this.farOn) { this.farBox(this.far(L, s), s, X0, Z0, size, big, box, qb); continue; }
-      const P = this.plan(L, s), gy = s.y, st = ++this.stamp, I = P.I;
+      const P = this.own(L, s), gy = s.y, st = ++this.stamp, I = P.I;
       const bx0 = Math.max(0, X0 - P.bx) >> 5, bz0 = Math.max(0, Z0 - P.bz) >> 5, bx1 = Math.max(0, X0 + size - 1 - P.bx) >> 5, bz1 = Math.max(0, Z0 + size - 1 - P.bz) >> 5;
       for (let bz = bz0; bz <= bz1; bz++) for (let bx = bx0; bx <= bx1; bx++) {
         const g = P.grid.get(bz * 1024 + bx); if (!g) continue;
@@ -1133,7 +1194,7 @@ const Settle = {
     if (s.fr && s.fr.pal === L.pal) return s.fr;   // (not the land itself: a site outlives it in the list of plans)
     const T = L.T, k = this.fkey(s), got = T._fr && T._fr.get(k);
     let r = got;
-    if (!r) { r = this.farRec(L, s, this.plan(L, s)); (T._fr || (T._fr = new Map())).set(k, r); if (T._frOut) T._frOut.push([k, r]); }
+    if (!r) { r = this.farRec(L, s, this.own(L, s)); (T._fr || (T._fr = new Map())).set(k, r); if (T._frOut) T._frOut.push([k, r]); }
     // kept for the last towns seen (a record of a city is a few hundred KB): an older one is made or asked for again
     const keep = this.farKeep(); this.frl.push(s); while (this.frl.length > keep) this.frl.shift().fr = null;
     if (T._fr.size > 2 * keep) for (const q of T._fr.keys()) { if (T._fr.size <= 2 * keep) break; if (q !== k) T._fr.delete(q); }
@@ -1348,3 +1409,13 @@ const Street = {
     return out;
   },
 };
+
+// The plan of a settlement as a fact of its cell (Facts, 32_land.js): a worker makes it aside (Settle.fresh: its own, if it has built a
+// column of the town, has gathered things that do not cross), works out what the people of the town need of it, and the page takes it
+// with the block ids turned into its own (Settle.take). It is kept on the settlement, not among the facts: when the plan is let go
+// (Settle.kept), it is asked again.
+if (typeof Facts !== 'undefined') Facts.kind('plan',
+  (T, gx, gz, L) => { const s = Settle.cell(T, gx, gz).s; if (!s || !L) return null; return Settle.cross(Settle.fresh(L, s, P => { if (typeof Folk !== 'undefined' && typeof lifeOn === 'function' && lifeOn(L.opt, 'people')) { Folk.pop(P, s); Folk.nav(P); } })); },
+  (T, gx, gz, r, L, M) => { const s = Settle.cell(T, gx, gz).s; if (r && s && !s.plan) Settle.take(L, s, r, M ? M.map : null); },   // (M: the ids of the worker that made it; none for one the page made aside itself, where no worker could be asked)
+  (T, gx, gz) => { const s = Settle.cell(T, gx, gz).s; return !s ? null : s.plan || undefined; },
+  { held: 1, due: () => 4 });
