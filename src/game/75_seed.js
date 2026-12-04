@@ -217,7 +217,10 @@
 //   a bridge keeps the clear way of every other road (35_span.js SP_WAY_GW): no hanger, tower, truss or wall of a bridge stands in the
 //   carriageway of another road or over a footpath, and a span that another road joins at its level is a plain one
 //   a tunnel begins outside the junction of its road (35_tunnel.js TN_JUNC_GW): no mouth of a tunnel inside a roundabout under a mountain
-const GENV = { gh: 11, gl: 11, gw: 116 };
+// gw 117: the runway of an airport lies 30 m from its taxiway, not 22 (38_air.js AIR_APART_GW): the wings of an aircraft on the one
+//   clear the wings of an aircraft on the other, so the two are used at once; the field is 8 m deeper on its far side. The taxi line of
+//   a seaplane dock lies 1.6 m further from its lane for the same reason (38_dock.js DOCK_TS)
+const GENV = { gh: 11, gl: 11, gw: 117 };
 // the oldest numbers this build still makes: every gate at or below them is collapsed (raise all three together, see THE FLOOR above)
 const GFLOOR = { gh: 9, gl: 8, gw: 60 };
 const Seed = {
