@@ -90,6 +90,8 @@
  "taxi": 1500,
  "taxi.reload": 54,
  "top": 13,
+ "townplan": 75,
+ "townwalk": 420,
  "traffic": 819,
  "truss": 48,
  "undo": 258,
