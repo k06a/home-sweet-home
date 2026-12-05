@@ -3,6 +3,16 @@
 // and once after an update ("What's new"). A PR adds its entry under the number it expects; the merge queue (tools/queue.mjs)
 // gives it the number it really gets and writes this file.
 export const NOTES = {
+  617: {
+    ru: ["🌬️ Ветер теперь одно поле мира: его сила и направление в каждом месте вычисляются из зерна мира и мировых часов. Он одинаков у всех игроков, при любой частоте кадров, после паузы и перезагрузки: ничего не копится по кадрам",
+      "🌳 Время от времени по миру проходят фронты порывов: широкая изогнутая полоса идёт по ветру со скоростью 9–20 м/с, резко налетает, наклоняет кроны, укладывает траву и камыш и за несколько секунд стихает. В одном месте сильный порыв бывает примерно раз в шесть минут, а вокруг их видно чаще",
+      "🪁 Всё, что двигает ветер, читает это поле в своём месте: растения, воздушные змеи, пузыри, флюгеры и флаги, дождь, следы самолётов, шум в ушах. Море отвечает на устойчивый ветер, а не на порыв",
+      "🧪 Новый тест wind: порядок запросов, частота кадров 1, 8 и 64 в секунду, устройство после сна, частота и форма фронтов, совпадение шейдера с полем"],
+    en: ["🌬️ The wind is now one field of the world: its strength and heading at every place come from the world seed and the world clock. It is the same for every player, at any frame rate, after a pause and after a reload: nothing is summed over frames",
+      "🌳 Now and then gust fronts cross the world: a wide curved band travels downwind at 9–20 m/s, comes in sharply, bends the crowns, lays grass and reeds down and dies away within seconds. A place meets a strong gust about every six minutes, and more of them are seen around",
+      "🪁 Everything the wind moves reads this field at its own place: plants, kites, bubbles, vanes and flags, rain, contrails, the sound in the ears. The sea answers the sustained wind, not a gust",
+      "🧪 A new test, wind: the order of asking, frame rates of 1, 8 and 64 a second, a device that slept, how often fronts come and their shape, the shader against the field"],
+  },
   616: {
     ru: ["📱 Телефон реже закрывает игру из-за памяти. Поток, который строит дальнюю землю, держал всё, что прочёл для всего обзора: на телефоне с обзором 12 км до 161 МБ по счёту игры (по счёту браузера 200–500 МБ). Теперь он держит только то, чем пользовался последним, в пределах своей доли общего бюджета памяти (43 МБ вместо 81 в проверочном мире), отдаёт память, когда строить нечего, а бюджет почти полон, и отдыхает, пока игра свёрнута. Земля байт в байт прежняя",
       "🌋 Ядро лавы (23 МБ) живёт, только пока лава течёт: раньше оно оставалось в памяти всё время, пока рядом вулкан"],
