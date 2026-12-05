@@ -3,6 +3,14 @@
 // and once after an update ("What's new"). A PR adds its entry under the number it expects; the merge queue (tools/queue.mjs)
 // gives it the number it really gets and writes this file.
 export const NOTES = {
+  615: {
+    ru: ["🔦 Свет фар больше не проходит сквозь машины: ночью фары задней машины освещали переднюю со всех сторон и дорогу за ней, будто её нет. Теперь свет останавливается на первом теле на пути, и за машиной, человеком или животным в луче лежит тень",
+      "🚗 Закон один для всех, кто движется (люди, животные, машины, автобусы, поезда, лодки, самолёты, тарелки, сам игрок), и для всех движущихся огней: фар, стоп-сигналов, мигалок, налобных фонариков, посадочных огней, пламени огнемёта и луча тарелки",
+      "🧪 Новый тест lampshade: за машиной в луче дорога тёмная, перед ней и сбоку светлая; то же для человека, животного, автобуса поперёк улицы и машины на склоне"],
+    en: ["🔦 Head lights no longer shine through cars: at night the head lights of the car behind lit the car ahead on every side and the road beyond it, as if it were not there. Now the light stops at the first body in its way, and a car, a person or an animal in a beam has a shadow behind it",
+      "🚗 One law for everything that moves (people, animals, cars, buses, trains, boats, planes, saucers, the player) and for every moving light: head lights, brake lamps, beacons, head torches, landing lights, the flame of a flamethrower and the beam of a saucer",
+      "🧪 A new test, lampshade: the road behind a car in a beam is dark, before it and beside it lit; the same for a person, an animal, a bus across the street and a car on a slope"],
+  },
   614: {
     ru: ["🏬 Над магазинами в городах снова живут люди: участок, на котором квартал поставит магазин, теперь отрезается такой глубины, чтобы за торговым залом поместился лестничный холл квартир наверху. Раньше магазин вставал на участок обычного дома и оставался одноэтажным",
       "👪 После правила о просторных домах в городах стало заметно меньше жителей (на 43 % в 46 проверенных городах): домов меньше, и над магазинами почти не осталось квартир. Этот шаг возвращает часть: магазинов без квартир из-за мелкого участка стало вдвое меньше, жителей на 8 % больше. Остальное вернётся с землёй городов",
