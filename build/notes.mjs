@@ -3,6 +3,20 @@
 // and once after an update ("What's new"). A PR adds its entry under the number it expects; the merge queue (tools/queue.mjs)
 // gives it the number it really gets and writes this file.
 export const NOTES = {
+  614: {
+    ru: ["🏬 Над магазинами в городах снова живут люди: участок, на котором квартал поставит магазин, теперь отрезается такой глубины, чтобы за торговым залом поместился лестничный холл квартир наверху. Раньше магазин вставал на участок обычного дома и оставался одноэтажным",
+      "👪 После правила о просторных домах в городах стало заметно меньше жителей (на 43 % в 46 проверенных городах): домов меньше, и над магазинами почти не осталось квартир. Этот шаг возвращает часть: магазинов без квартир из-за мелкого участка стало вдвое меньше, жителей на 8 % больше. Остальное вернётся с землёй городов",
+      "🧪 Новый тест pop считает жителей городов против версии мира до правила: планка только растёт. Тест sport спрашивает «каждая игра где-то сыграна» у всех городов, а не у части",
+      "🚪 Дверь выбирает сторону, где порог свободен: над порогом одного офиса у парка висела шапка каменного фонаря, и выйти было нельзя. Дерево тоже не сажается на выходе из двери",
+      "🛏️ Этаж над магазином строится, только если его комната жилая: в одном доме перед лестницей оставалось 2,2 м вместо 2,4. Теперь план берёт лестницу, при которой комната помещается",
+      "🌱 Для новых миров (версия мира 117); старые миры не меняются"],
+    en: ["🏬 People live over the shops of towns again: a lot on which the quarter will set a shop is now cut deep enough for the stair hall of the flats above behind the sales floor. A shop used to stand on the lot of a plain house and stay one storey",
+      "👪 After the rule of roomy houses the towns had far fewer residents (43 % fewer in the 46 towns checked): fewer houses, and next to no flats over the shops. This step brings a part back: shops with no flat because of a shallow lot are half as many, residents 8 % more. The rest comes back with the land of the towns",
+      "🧪 A new test, pop, counts the residents of the towns against the world version before the rule: its floor only rises. The sport test asks \"every game is played somewhere\" of all the towns, not of a part",
+      "🚪 A door takes a side whose step is free: the cap of a stone lantern hung over the step of an office beside a park and nobody could step out. No tree is planted in the way out of a door either",
+      "🛏️ A storey over a shop is built only if its room is one to live in: in one house 2.2 m was left in front of the stairs instead of 2.4. The plan now takes the stairs that leave the room its depth",
+      "🌱 For new worlds (world version 117); old worlds do not change"],
+  },
   613: {
     ru: ["💡 Свет вокруг игрока больше не пересчитывается целиком при каждом шаге окна. Окно света сдвигается вместе с тем, что в нём уже посчитано, и досчитывается только полоса, которая в него вошла; правка мира пересчитывает только своё место с запасом на дальность света, а на видеокарту уходят только изменившиеся клетки (в поездке в 10 раз меньше данных). Свет при этом тот же, клетка в клетку",
       "🧱 Колонна мира, которой ещё нет, для света стоит стеной и показывается открытым небом: когда она приходит, свет вокруг может только прибавиться, и досчитывается только её место"],
