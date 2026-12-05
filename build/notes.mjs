@@ -3,6 +3,12 @@
 // and once after an update ("What's new"). A PR adds its entry under the number it expects; the merge queue (tools/queue.mjs)
 // gives it the number it really gets and writes this file.
 export const NOTES = {
+  616: {
+    ru: ["📱 Телефон реже закрывает игру из-за памяти. Поток, который строит дальнюю землю, держал всё, что прочёл для всего обзора: на телефоне с обзором 12 км до 161 МБ по счёту игры (по счёту браузера 200–500 МБ). Теперь он держит только то, чем пользовался последним, в пределах своей доли общего бюджета памяти (43 МБ вместо 81 в проверочном мире), отдаёт память, когда строить нечего, а бюджет почти полон, и отдыхает, пока игра свёрнута. Земля байт в байт прежняя",
+      "🌋 Ядро лавы (23 МБ) живёт, только пока лава течёт: раньше оно оставалось в памяти всё время, пока рядом вулкан"],
+    en: ["📱 A phone closes the game for memory less often. The thread that builds the far land kept everything it had read for the whole view: on a phone with a 12 km view up to 161 MB by the game's count (200–500 MB by the browser's). Now it keeps only what it used last, inside its share of the one memory budget (43 MB instead of 81 in the test world), gives the memory back when there is nothing to build and the budget is nearly full, and rests while the game is in the background. The land is byte for byte the same",
+      "🌋 The lava kernel (23 MB) lives only while the lava flows: it used to stay in memory for as long as a volcano was near"],
+  },
   615: {
     ru: ["🔦 Свет фар больше не проходит сквозь машины: ночью фары задней машины освещали переднюю со всех сторон и дорогу за ней, будто её нет. Теперь свет останавливается на первом теле на пути, и за машиной, человеком или животным в луче лежит тень",
       "🚗 Закон один для всех, кто движется (люди, животные, машины, автобусы, поезда, лодки, самолёты, тарелки, сам игрок), и для всех движущихся огней: фар, стоп-сигналов, мигалок, налобных фонариков, посадочных огней, пламени огнемёта и луча тарелки",
